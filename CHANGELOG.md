@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes to LidAwake are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [1.1.0] - 2026-12-03
+
+Safety and audit release. No hardware behaviour is claimed beyond the
+previously recorded physical tests; see `TEST_RESULTS.md` and `audit/`.
+
+### Fixed
+
+- Disarm now restores sleep when `session.json` or the support directory
+  disappears, instead of reporting success while the clamshell bit remains set
+  (`CQ-001`).
+- Ownership reconciliation now disarms a missing/corrupt lease rather than
+  abandoning an active local session (`ARCH2-001`).
+- `lidawake-ctl disarm` is ownership-fenced, refuses a live foreign session
+  unless `--force`, and no longer deletes a lease that changed underneath it
+  (`CQ-002`).
+- Corrupt-lease recovery no longer clears an external system-wide
+  `SleepDisabled` flag; a boot-scoped ownership marker is required
+  (`SEC-001`).
+- System-mode arming writes ownership evidence before the global flag and
+  removes it after a verified restore.
+- Clamshell arming with the lid already closed verifies
+  `AppleClamshellCausesSleep` and rolls back if macOS still reports sleep
+  (`CQ-008`).
+- CLI `arm` starts the same revocable `caffeinate` helper as the app and runs
+  the shared battery/thermal/sleep-state preflight.
+- The uninstaller clears the private clamshell bit explicitly, removes its
+  bundled `lib.sh` dependency correctly, reports failed removal of root
+  fallback files, and never clears an external `SleepDisabled` flag.
+- The generic error notice no longer offers a "Try Again" action that starts a
+  session for unrelated failures (`CQ-004`).
+- Watchdog helper installation stages and verifies the new binary before
+  replacing the running one (`CQ-005`).
+- Logs rotate at 256 KB instead of growing without bound (`CQ-007`).
+- The installer quits a running copy with exact process matching and a bounded
+  wait instead of a Swift snippet.
+- The watchdog is no longer probed with `launchctl` every five seconds when a
+  fresh heartbeat already proves it is running (`PERF-001`).
+
+### Added
+
+- `lidawake-ctl doctor`: read-only install/session/watchdog diagnostics.
+- Pure, tested `LidAwakeURLParser`, `ArmPreflight`, `OwnershipReconciler`,
+  `ManualDisarmService` and `WatchdogRunner` injection points.
+- Hardware-test guards that refuse when a session is active or `CI=true`.
+- Safe-by-default `scripts/verify.sh`; hardware tests require `--hardware`.
+- GitHub Actions CI on `macos-15` and `macos-15-intel`, plus a tagged release
+  workflow with version/changelog validation and SHA-256 checksums.
+- CONTRIBUTING, CODE_OF_CONDUCT, issue/PR templates, SECURITY reporting
+  details, and this changelog.
+- Multi-agent audit workspace and final report under `audit/`.
+
+### Changed
+
+- `README.md` rewritten with CLI, URL, fallback, troubleshooting, support
+  matrix and verification instructions.
+- `ARCHITECTURE.md` corrected (NSStatusItem/NSPopover, heartbeat-first
+  watchdog checks, ownership marker).
+- Version bumped to 1.1.0.
+
+### Known limitations
+
+- Physical Intel lid behaviour, real low-battery/thermal cutoffs,
+  logout/login-window, FileVault and the optional admin fallback remain
+  hardware/admin-only and **UNVERIFIED** as of this release.
+- The build is ad-hoc signed, not notarized. A release ZIP may require a manual
+  Open and should be verified against its published SHA-256.
+
+## [1.0.0] - 2026-11-23
+
+- Initial public source release: menu bar app, clamshell selector, optional
+  `pmset` fallback, lease/watchdog recovery, Trip Mode, timer, battery and
+  thermal guards, CLI, installer/uninstaller and tests.

@@ -11,14 +11,15 @@
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│ LidAwake.app (SwiftUI MenuBarExtra, LSUIElement)             │
+│ LidAwake.app (NSStatusItem + NSPopover, LSUIElement)         │
 │                                                             │
 │  AppModel (ObservableObject)                                │
+│    ├─ OwnershipReconciler / ArmPreflight / URLCommand       │
 │    ├─ SessionController                                     │
 │    │    ├─ ClamshellSelector (IOKit selector 12)            │
 │    │    └─ PmsetController (optional fallback)              │
 │    ├─ IOKitSystemMonitor (truthful state)                   │
-│    ├─ FileLeaseStore (session.json + watchdog-health.json)  │
+│    ├─ FileLeaseStore (lease, health, ownership markers)     │
 │    ├─ WatchdogInstaller (user LaunchAgent)                  │
 │    ├─ LoginItemInstaller (user LaunchAgent)                 │
 │    └─ NotificationService                                   │
@@ -104,6 +105,7 @@ instead of claiming success.
 ```json
 {
   "version": 1,
+  "ownerID": "…",
   "pid": 1234,
   "bootID": "…",
   "mode": "clamshell",
@@ -123,6 +125,13 @@ instead of claiming success.
 - Watchdog TTL is 20 s; it checks every 5 s.
 - If `pid` is gone, the lease is older than TTL, `stopping` is true, the boot ID
   differs, or the JSON is corrupt, the watchdog clears the owned state.
+- If the lease file or support directory disappears, an active disarm recreates
+  a stopping lease when restore fails, so recovery is not lost.
+- `clamshell-owned` and `pmset-owned` markers record the boot ID that armed
+  each mechanism. If a lease disappears, the watchdog can clear an orphaned
+  clamshell bit only when the marker proves LidAwake set it. Corrupt-lease
+  recovery clears the global flag only with the pmset marker; otherwise it
+  leaves an external flag alone.
 - The watchdog does not clear an external `SleepDisabled` flag when no lease exists.
 - The watchdog itself is relaunched by launchd (`KeepAlive`).
 
@@ -149,16 +158,23 @@ idempotent and prints exactly what it installs.
 
 - IOKit reads are event/interval-based; the UI refresh is 1 s, lease renewal 5 s.
 - The watchdog is a tiny Swift process sleeping 5 s between checks.
-- No polling of shell commands.
+- The healthy path does not spawn shell commands. A fresh watchdog heartbeat is
+  written only by the watchdog and proves the LaunchAgent is running; the app
+  probes `launchctl` only when the heartbeat is missing/stale, on repair, or at
+  startup. (Version 1.0 polled `launchctl print` every 5 s.)
 - A separate `caffeinate -i -w <app pid>` helper prevents idle sleep/App Nap while
   active. It exits automatically if the app dies and is killed by the watchdog if
   the app hangs.
+- The CLI starts the same caffeinate helper and applies the same battery/thermal
+  preflight as the app.
 
 ## Failure behavior
 
 | Failure | Behavior |
 |---|---|
 | App crash/force-quit | Watchdog clears within ~20 s |
+| Lease/support directory disappears | Active disarm restores sleep; on failure it recreates a stopping lease |
+| Corrupt lease + external `SleepDisabled` | Leaves the external flag alone; reports it in the UI |
 | Watchdog crash | launchd restarts; heartbeat updates |
 | Corrupt lease | Watchdog clears selector |
 | Battery unreadable on battery | App disarms (fail safe) |
@@ -168,6 +184,20 @@ idempotent and prints exactly what it installs.
 | `pmset` permission missing | Arm fails with a clear error; no lease |
 | Uninstall while ON | Uninstaller clears first; then removes files |
 | Reboot | Selector resets; fallback boot-reset daemon retries clear |
+
+## Verification
+
+- `swift test` covers the session state machine, lease/watchdog recovery,
+  ownership reconciliation, URL parsing, arm preflight and disarm fencing with
+  injected fakes.
+- `scripts/verify.sh` is safe by default: tests, release build, signature,
+  plist, ShellCheck, SwiftLint, secret scan and a read-only monitor comparison.
+- Hardware-mutating scripts require `--hardware` / explicit invocation, refuse
+  when a lease exists, and refuse when `CI=true`.
+- CI runs on `macos-15` and `macos-15-intel`; it never changes sleep state.
+- Physical lid, real low-battery/thermal, logout/login-window, FileVault and
+  admin fallback remain hardware/admin tests and are tracked as UNVERIFIED in
+  `audit/FINAL_REPORT.md`.
 
 ## Non-goals
 

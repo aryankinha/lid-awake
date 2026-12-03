@@ -1,5 +1,11 @@
 # LidAwake Final Status
 
+> **Historical snapshot.** This file describes the 1.0.0 delivery on
+> 2026-11-23. The 2026-12-03 multi-agent audit produced version 1.1.0 with 141
+> tests, CI, safety fixes and updated docs. See `audit/FINAL_REPORT.md` for the
+> current status and before/after scores. Hardware evidence below is not
+> re-run for 1.1.0.
+
 ## Deliverables
 
 - App: `~/Downloads/LidAwake/dist/LidAwake.app`
@@ -55,7 +61,7 @@
 - Native notifications.
 - Install/uninstall no-admin; optional pmset fallback scripts with exact sudoers
   rule and retrying boot reset.
-- 68 unit tests pass (61 core + 7 app).
+- 68 unit tests passed at the 1.0.0 snapshot (now 149: 138 core + 11 app).
 - Monitor integration test (ioreg/pmset) passes.
 - CLI 20-toggle/no-unintended-settings test passes.
 - App and CLI SIGKILL recovery pass; caffeinate helper disappears; watchdog clears.

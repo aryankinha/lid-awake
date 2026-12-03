@@ -1,5 +1,9 @@
 # CRITIC_REVIEWS.md
 
+> **Historical review log (1.0.0).** The 2026-12-03 multi-agent audit and its
+> current scores are in `audit/FINAL_REPORT.md`. Test counts and file sizes
+> quoted below are snapshots, not current values.
+
 Scores are from independent subagent reviews. The rule for this project: a 10 is
 not awarded without real-device evidence. Physical lid-close, real battery-floor,
 real thermal-pressure, actual logout and admin fallback installation remain
