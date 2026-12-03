@@ -372,13 +372,13 @@ struct MenuBarView: View {
         }
 
         if let error = model.errorMessage {
+            // Do not offer a generic "Try Again" that always arms. The error
+            // can come from login-item, diagnostics, repair, or external-flag
+            // actions; retrying the wrong action is worse than dismissing.
             return NoticeSpec(
                 tone: .warning,
                 title: "Couldn't finish that",
                 message: error,
-                actionTitle: model.isArmBlocked || model.isActive ? nil : "Try Again",
-                action: model.isArmBlocked || model.isActive ? nil : { model.arm() },
-                actionDisabled: true,
                 canDismiss: true
             )
         }

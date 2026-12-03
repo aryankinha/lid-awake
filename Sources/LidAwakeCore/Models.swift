@@ -23,6 +23,7 @@ public enum DisarmReason: String, Codable, Sendable {
     case battery
     case thermal
     case lidOpened
+    case clamshellIneffective
     case appQuit
     case watchdog
     case error
@@ -35,6 +36,7 @@ public enum DisarmReason: String, Codable, Sendable {
         case .battery: return "Battery floor reached"
         case .thermal: return "Thermal protection triggered"
         case .lidOpened: return "Lid opened (Trip Mode)"
+        case .clamshellIneffective: return "Lid-close sleep was not blocked"
         case .appQuit: return "App quit"
         case .watchdog: return "Watchdog recovery"
         case .error: return "Safety error"
@@ -200,9 +202,11 @@ public enum LidAwakeError: Error, LocalizedError, Equatable {
     case ioKitServiceUnavailable
     case ioKitOpenFailed(kern_return_t)
     case clamshellSelectorFailed(kern_return_t)
+    case clamshellIneffective
     case pmsetPermissionMissing
     case pmsetFailed(Int32, String)
     case watchdogNotInstalled
+    case foreignSession
     case invalidLease(String)
 
     public var errorDescription: String? {
@@ -213,12 +217,16 @@ public enum LidAwakeError: Error, LocalizedError, Equatable {
             return "Could not open IOPMrootDomain (0x\(String(code, radix: 16)))."
         case .clamshellSelectorFailed(let code):
             return "The private clamshell selector failed (0x\(String(code, radix: 16)))."
+        case .clamshellIneffective:
+            return "macOS still reports lid-close sleep after the clamshell override."
         case .pmsetPermissionMissing:
             return "The scoped pmset permission is not installed."
         case .pmsetFailed(let status, let message):
             return "pmset failed (exit \(status)): \(message)"
         case .watchdogNotInstalled:
             return "The safety watchdog is not running."
+        case .foreignSession:
+            return "Another LidAwake process owns the sleep state."
         case .invalidLease(let reason):
             return "Invalid session lease: \(reason)"
         }

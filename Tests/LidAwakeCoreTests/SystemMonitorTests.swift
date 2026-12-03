@@ -40,6 +40,9 @@ final class SystemMonitorTests: XCTestCase {
             kIOPSMaxCapacityKey: 1000,
             kIOPSIsChargingKey: true
         ]
-        XCTAssertEqual(BatteryReading.read([source]), BatteryReading(onAC: true, percent: 58, charging: true, known: true))
+        XCTAssertEqual(
+            BatteryReading.read([source]),
+            BatteryReading(onAC: true, percent: 58, charging: true, known: true)
+        )
     }
 }

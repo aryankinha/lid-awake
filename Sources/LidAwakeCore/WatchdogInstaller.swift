@@ -1,5 +1,19 @@
 import Foundation
 
+/// A heartbeat is fresh only when it is in the past and within the age limit.
+/// A future timestamp (clock moved backwards) must not resurrect a dead
+/// watchdog as healthy.
+public enum HealthFreshness {
+    public static func isFresh(
+        now: Date,
+        updatedAt: Date,
+        maxAge: TimeInterval
+    ) -> Bool {
+        let age = now.timeIntervalSince(updatedAt)
+        return age >= 0 && age <= maxAge
+    }
+}
+
 /// Installs the unprivileged watchdog LaunchAgent and the copied helper.
 /// No administrator access is required.
 public final class WatchdogInstaller {
@@ -29,10 +43,24 @@ public final class WatchdogInstaller {
             withIntermediateDirectories: true
         )
 
-        if fileManager.fileExists(atPath: helperURL.path) {
-            try? fileManager.removeItem(at: helperURL)
+        // Stage and verify before replacing the running helper. A failed copy
+        // used to remove the old helper first, leaving the LaunchAgent pointing
+        // at a missing binary.
+        let staged = binDirectory.appendingPathComponent(".lidawake-ctl.new-\(UUID().uuidString)")
+        try? fileManager.removeItem(at: staged)
+        try fileManager.copyItem(at: helperSource, to: staged)
+        try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: staged.path)
+        let sourceData = try Data(contentsOf: helperSource)
+        let stagedData = try Data(contentsOf: staged)
+        guard sourceData == stagedData else {
+            try? fileManager.removeItem(at: staged)
+            throw LidAwakeError.invalidLease("watchdog helper copy verification failed")
         }
-        try fileManager.copyItem(at: helperSource, to: helperURL)
+        if fileManager.fileExists(atPath: helperURL.path) {
+            _ = try fileManager.replaceItemAt(helperURL, withItemAt: staged)
+        } else {
+            try fileManager.moveItem(at: staged, to: helperURL)
+        }
         try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperURL.path)
 
         let plist = launchAgentPlist()
@@ -82,7 +110,7 @@ public final class WatchdogInstaller {
         guard let health = try? store.loadHealth(),
               health.kind == "watchdog" else { return false }
         return health.bootID == SystemInfo.bootID &&
-            now.timeIntervalSince(health.updatedAt) <= maxAge
+            HealthFreshness.isFresh(now: now, updatedAt: health.updatedAt, maxAge: maxAge)
     }
 
     private func launchAgentPlist() -> String {

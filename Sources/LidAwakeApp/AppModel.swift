@@ -248,30 +248,13 @@ final class AppModel: ObservableObject {
         }
 
         let preflight = monitor.snapshot()
-        guard preflight.batteryInfoKnown else {
-            errorMessage = "The battery can't be read. For safety, LidAwake won't turn on without a battery reading."
-            return
-        }
-        if !preflight.onAC, !preflight.charging {
-            guard let percent = preflight.batteryPercent else {
-                errorMessage = "The battery percentage can't be read. For safety, LidAwake won't turn on."
-                return
-            }
-            if percent <= batteryFloor {
-                errorMessage = "Battery is at \(percent)%, at or below your \(batteryFloor)% limit."
-                return
-            }
-        }
-        if thermalGuard, preflight.thermalState == .serious || preflight.thermalState == .critical {
-            errorMessage = "The Mac is too hot to start. Let it cool, then try again."
-            return
-        }
-        if mode == .system && !preflight.sleepDisabledKnown {
-            errorMessage = "Sleep state is unavailable, so All sleep mode can't be verified."
-            return
-        }
-        if mode == .system && preflight.sleepDisabled {
-            errorMessage = "Sleep is already off outside LidAwake. Clear it before using All sleep."
+        if case .blocked(let message) = ArmPreflight.evaluate(
+            snapshot: preflight,
+            mode: mode,
+            batteryFloor: batteryFloor,
+            thermalGuard: thermalGuard
+        ) {
+            errorMessage = message
             return
         }
 
@@ -323,9 +306,13 @@ final class AppModel: ObservableObject {
             }
             notifications.notify(title: "LidAwake is OFF", body: reason.displayName)
         } catch {
-            // The session is still active; keep the idle-sleep helper running
-            // so a failed restore does not silently weaken the session.
-            errorMessage = "Couldn't restore normal sleep: \(error.localizedDescription). The safety check will retry."
+            if (error as? LidAwakeError) == .foreignSession {
+                errorMessage = "Another LidAwake session owns the sleep state."
+            } else {
+                // The session is still active; keep the idle-sleep helper
+                // running so a failed restore does not silently weaken it.
+                errorMessage = "Couldn't restore normal sleep: \(error.localizedDescription). The safety check will retry."
+            }
         }
         isDisarming = false
         refresh()
@@ -429,62 +416,48 @@ final class AppModel: ObservableObject {
     }
 
     func handle(_ urls: [URL]) {
-        for url in urls where url.scheme == "lidawake" {
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            let query = Dictionary((components?.queryItems ?? []).compactMap { item in
-                item.value.map { (item.name, $0) }
-            }, uniquingKeysWith: { _, last in last })
-
-            switch url.host {
-            case "on", "arm":
+        for url in urls {
+            switch LidAwakeURLParser.parse(url) {
+            case .arm(let request):
                 guard !isActive else { continue }
-                var duration = timerPreset.seconds
-                if let rawMinutes = query["minutes"] {
-                    guard let minutes = Double(rawMinutes), minutes.isFinite, minutes >= 0 else {
-                        errorMessage = "Enter a valid number of minutes for this session."
-                        continue
-                    }
-                    duration = minutes == 0 ? nil : min(minutes, 480) * 60
+                let duration: TimeInterval?
+                switch request.duration {
+                case .useDefault:
+                    duration = timerPreset.seconds
+                case .unlimited:
+                    duration = nil
+                case .minutes(let minutes):
+                    duration = minutes * 60
                 }
-                var requestedMode = mode
-                if let rawMode = query["mode"] {
-                    guard let value = SleepMode(rawValue: rawMode) else {
-                        errorMessage = "Use clamshell or system for the session mode."
-                        continue
-                    }
-                    requestedMode = value
-                }
-                var requestedTrip = tripMode
-                if let rawTrip = query["trip"] {
-                    guard rawTrip == "0" || rawTrip == "1" else {
-                        errorMessage = "Use 0 or 1 for Trip Mode."
-                        continue
-                    }
-                    requestedTrip = rawTrip == "1"
-                }
-                arm(mode: requestedMode, duration: duration, tripMode: requestedTrip)
-            case "off", "disarm":
+                arm(
+                    mode: request.mode ?? mode,
+                    duration: duration,
+                    tripMode: request.tripMode ?? tripMode
+                )
+            case .off:
                 setActive(false)
-            case "toggle":
+            case .toggle:
                 setActive(!isActive)
-            case "status", "diagnostics":
+            case .status:
                 // The popover may be closed; copy diagnostics so the URL is
                 // useful in a menu bar overflow / headless situation.
                 copyDiagnostics()
                 notifications.notify(title: "LidAwake diagnostics copied", body: "The status JSON is on the clipboard.")
-            case "quit", "exit":
+            case .quit:
                 quit()
-            case "render":
+            case .render(let showAdvanced, let light):
                 // Developer-only capture path. Normal launches do not inherit
                 // this variable, so the render URL is inert in release use.
                 guard ProcessInfo.processInfo.environment["LIDAWAKE_RENDER"] == "1" else {
-                    break
+                    continue
                 }
                 renderPreview(
-                    showAdvanced: query["advanced"] == "1",
-                    appearance: query["light"] == "1" ? .aqua : .darkAqua
+                    showAdvanced: showAdvanced,
+                    appearance: light ? .aqua : .darkAqua
                 )
-            default:
+            case .invalid(let message):
+                errorMessage = message
+            case .unknown:
                 break
             }
         }
@@ -522,12 +495,11 @@ final class AppModel: ObservableObject {
                 return false
             }
             if let lease {
-                if lease.bootID == SystemInfo.bootID && !lease.stopping &&
-                    SystemInfo.processIsAlive(lease.pid) {
-                    errorMessage = "Another LidAwake session is active. Turn it off there before quitting."
-                } else {
-                    errorMessage = "The safety check is still restoring normal sleep. Try quitting again in a moment."
-                }
+                // Never clear a lease we do not own here, even if the owner is
+                // dead or stopping. The watchdog needs that record to restore
+                // sleep; deleting it on quit could leave an anonymous flag.
+                _ = lease
+                errorMessage = "The safety check is still restoring normal sleep. Try quitting again in a moment."
                 return false
             }
         }
@@ -837,10 +809,19 @@ final class AppModel: ObservableObject {
         if controller.active != nil {
             controller.renewLease()
         }
-        let loaded = watchdogInstaller.isLoaded
-        if loaded != watchdogLoaded { watchdogLoaded = loaded }
-        let healthy = loaded && watchdogInstaller.isHeartbeatFresh()
-        if healthy != watchdogHealthy { watchdogHealthy = healthy }
+
+        // A fresh heartbeat can only be written by the watchdog itself, so it
+        // already proves the LaunchAgent is loaded. Probing `launchctl` every
+        // five seconds on the healthy path added a subprocess wakeup for no
+        // extra truth; probe only when the heartbeat is missing/stale.
+        if watchdogInstaller.isHeartbeatFresh() {
+            if !watchdogLoaded { watchdogLoaded = true }
+            if !watchdogHealthy { watchdogHealthy = true }
+        } else {
+            let loaded = watchdogInstaller.isLoaded
+            if loaded != watchdogLoaded { watchdogLoaded = loaded }
+            if watchdogHealthy { watchdogHealthy = false }
+        }
         refresh()
     }
 
@@ -881,20 +862,28 @@ final class AppModel: ObservableObject {
     private func reconcileOwnership() {
         guard controller.active != nil else { return }
         let lease: SessionLease?
+        var loadFailed = false
         do {
             lease = try store.load()
         } catch {
-            attemptDisarm(.error)
-            return
+            lease = nil
+            loadFailed = true
         }
-        guard let lease else {
-            controller.abandonLocalSession()
-            caffeinate.stop()
-            errorMessage = nil
-            lastEvent = DisarmEvent(reason: .watchdog)
+
+        switch OwnershipReconciler.evaluate(
+            lease: lease,
+            loadFailed: loadFailed,
+            owns: controller.owns
+        ) {
+        case .current:
             return
-        }
-        if !controller.owns(lease) {
+        case .missing, .corrupt:
+            // Do not abandon a live local session without restoring sleep.
+            // Disarm clears the flag even when the ownership record vanished
+            // and retains a stopping lease if the restore fails.
+            attemptDisarm(loadFailed ? .error : .watchdog)
+        case .foreign:
+            // Another process owns the state; clearing it would break them.
             controller.abandonLocalSession()
             caffeinate.stop()
             errorMessage = "Another LidAwake process took ownership of the session."

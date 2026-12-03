@@ -7,7 +7,7 @@ let package = Package(
     products: [
         .library(name: "LidAwakeCore", targets: ["LidAwakeCore"]),
         .executable(name: "LidAwake", targets: ["LidAwakeApp"]),
-        .executable(name: "lidawake-ctl", targets: ["LidAwakeCtl"]),
+        .executable(name: "lidawake-ctl", targets: ["LidAwakeCtl"])
     ],
     targets: [
         .target(
@@ -32,6 +32,6 @@ let package = Package(
             name: "LidAwakeCoreTests",
             dependencies: ["LidAwakeCore"],
             path: "Tests/LidAwakeCoreTests"
-        ),
+        )
     ]
 )

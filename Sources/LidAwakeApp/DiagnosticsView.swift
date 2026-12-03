@@ -7,7 +7,7 @@ extension Notification.Name {
 
 struct DiagnosticsView: View {
     @ObservedObject var model: AppModel
-    var onClose: (() -> Void)? = nil
+    var onClose: (() -> Void)?
     @State private var text = ""
     @State private var copyFeedback: String?
     @State private var feedbackTask: Task<Void, Never>?

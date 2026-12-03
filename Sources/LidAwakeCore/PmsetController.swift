@@ -24,7 +24,10 @@ public final class PmsetController {
                 result.stderr.localizedCaseInsensitiveContains("not allowed") {
                 throw LidAwakeError.pmsetPermissionMissing
             }
-            throw LidAwakeError.pmsetFailed(result.status, result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+            throw LidAwakeError.pmsetFailed(
+                result.status,
+                result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
         }
     }
 

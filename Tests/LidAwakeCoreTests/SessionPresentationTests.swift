@@ -58,182 +58,182 @@ final class SessionPresentationTests: XCTestCase {
     }
 
     func testOffNormalSleep() {
-        let p = make()
-        XCTAssertEqual(p.stateLabel, "Off")
-        XCTAssertEqual(p.statusText, "Normal sleep")
-        XCTAssertEqual(p.headline, "Off · Normal sleep")
-        XCTAssertEqual(p.subtitle, "Your Mac sleeps when you close the lid.")
-        XCTAssertEqual(p.modeShort, "Lid close")
-        XCTAssertEqual(p.powerText, "80% · AC")
-        XCTAssertEqual(p.thermalText, "Nominal")
-        XCTAssertEqual(p.lidText, "Lid open")
-        XCTAssertEqual(p.watchdogText, "Active")
-        XCTAssertFalse(p.isWarning)
-        XCTAssertNil(p.eventNote)
+        let presentation = make()
+        XCTAssertEqual(presentation.stateLabel, "Off")
+        XCTAssertEqual(presentation.statusText, "Normal sleep")
+        XCTAssertEqual(presentation.headline, "Off · Normal sleep")
+        XCTAssertEqual(presentation.subtitle, "Your Mac sleeps when you close the lid.")
+        XCTAssertEqual(presentation.modeShort, "Lid close")
+        XCTAssertEqual(presentation.powerText, "80% · AC")
+        XCTAssertEqual(presentation.thermalText, "Nominal")
+        XCTAssertEqual(presentation.lidText, "Lid open")
+        XCTAssertEqual(presentation.watchdogText, "Active")
+        XCTAssertFalse(presentation.isWarning)
+        XCTAssertNil(presentation.eventNote)
     }
 
     func testActiveClamshellLidOpenWithTripMode() {
-        let p = make(active: true, trip: true, lidClosed: false)
-        XCTAssertEqual(p.stateLabel, "On")
-        XCTAssertEqual(p.statusText, "Close the lid to keep working")
-        XCTAssertEqual(p.subtitle, "Close the lid once; reopening it will then stop the session.")
-        XCTAssertFalse(p.isWarning)
+        let presentation = make(active: true, trip: true, lidClosed: false)
+        XCTAssertEqual(presentation.stateLabel, "On")
+        XCTAssertEqual(presentation.statusText, "Close the lid to keep working")
+        XCTAssertEqual(presentation.subtitle, "Close the lid once; reopening it will then stop the session.")
+        XCTAssertFalse(presentation.isWarning)
     }
 
     func testTripModeAfterFirstClose() {
-        let p = make(
+        let presentation = make(
             active: true,
             trip: true,
             hasSeenLidClosed: true,
             lidClosed: false
         )
-        XCTAssertEqual(p.subtitle, "Opening the lid will turn it off.")
+        XCTAssertEqual(presentation.subtitle, "Opening the lid will turn it off.")
     }
 
     func testSystemModeWithUnknownSleepState() {
-        let p = make(
+        let presentation = make(
             mode: .system,
             sleepStateKnown: false,
             watchdogHealthy: true
         )
-        XCTAssertEqual(p.statusText, "Sleep state unavailable")
-        XCTAssertEqual(p.subtitle, "All sleep mode can't be verified right now.")
-        XCTAssertTrue(p.isWarning)
+        XCTAssertEqual(presentation.statusText, "Sleep state unavailable")
+        XCTAssertEqual(presentation.subtitle, "All sleep mode can't be verified right now.")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testActiveSystemModeWithUnknownSleepState() {
-        let p = make(active: true, mode: .system, sleepStateKnown: false)
-        XCTAssertEqual(p.statusText, "Sleep state unavailable")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(active: true, mode: .system, sleepStateKnown: false)
+        XCTAssertEqual(presentation.statusText, "Sleep state unavailable")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testActiveClamshellLidOpenWithoutTripMode() {
-        let p = make(active: true, trip: false, lidClosed: false)
-        XCTAssertEqual(p.statusText, "Lid-close sleep is blocked")
-        XCTAssertEqual(p.subtitle, "It turns off when the timer ends.")
+        let presentation = make(active: true, trip: false, lidClosed: false)
+        XCTAssertEqual(presentation.statusText, "Lid-close sleep is blocked")
+        XCTAssertEqual(presentation.subtitle, "It turns off when the timer ends.")
     }
 
     func testActiveClamshellLidClosed() {
-        let p = make(active: true, lidClosed: true, causesSleep: false)
-        XCTAssertEqual(p.statusText, "Running with the lid closed")
-        XCTAssertEqual(p.subtitle, "Lid-close sleep is blocked. Keep the Mac ventilated.")
-        XCTAssertFalse(p.isClamshellWarning)
+        let presentation = make(active: true, lidClosed: true, causesSleep: false)
+        XCTAssertEqual(presentation.statusText, "Running with the lid closed")
+        XCTAssertEqual(presentation.subtitle, "Lid-close sleep is blocked. Keep the Mac ventilated.")
+        XCTAssertFalse(presentation.isClamshellWarning)
     }
 
     func testActiveClamshellStillCausesSleep() {
-        let p = make(active: true, lidClosed: true, causesSleep: true)
-        XCTAssertEqual(p.statusText, "Lid-close sleep may not be blocked")
-        XCTAssertEqual(p.subtitle, "macOS still reports lid-close sleep.")
-        XCTAssertTrue(p.isClamshellWarning)
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(active: true, lidClosed: true, causesSleep: true)
+        XCTAssertEqual(presentation.statusText, "Lid-close sleep may not be blocked")
+        XCTAssertEqual(presentation.subtitle, "macOS still reports lid-close sleep.")
+        XCTAssertTrue(presentation.isClamshellWarning)
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testSystemModeWinsOverTripMode() {
-        let p = make(active: true, mode: .system, trip: true, lidClosed: false)
-        XCTAssertEqual(p.statusText, "All sleep is blocked")
-        XCTAssertEqual(p.subtitle, "Idle and lid-close sleep are blocked.")
-        XCTAssertEqual(p.modeShort, "All sleep")
+        let presentation = make(active: true, mode: .system, trip: true, lidClosed: false)
+        XCTAssertEqual(presentation.statusText, "All sleep is blocked")
+        XCTAssertEqual(presentation.subtitle, "Idle and lid-close sleep are blocked.")
+        XCTAssertEqual(presentation.modeShort, "All sleep")
     }
 
     func testExternalSession() {
-        let p = make(external: true)
-        XCTAssertEqual(p.stateLabel, "Other")
-        XCTAssertEqual(p.statusText, "Another session is active")
-        XCTAssertEqual(p.subtitle, "Turn it off there before using this one.")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(external: true)
+        XCTAssertEqual(presentation.stateLabel, "Other")
+        XCTAssertEqual(presentation.statusText, "Another session is active")
+        XCTAssertEqual(presentation.subtitle, "Turn it off there before using this one.")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testExternalStoppingSession() {
-        let p = make(external: true, externalStopping: true)
-        XCTAssertEqual(p.stateLabel, "Ending")
-        XCTAssertEqual(p.statusText, "A previous session is restoring sleep")
-        XCTAssertEqual(p.subtitle, "LidAwake is waiting for the safety check to finish.")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(external: true, externalStopping: true)
+        XCTAssertEqual(presentation.stateLabel, "Ending")
+        XCTAssertEqual(presentation.statusText, "A previous session is restoring sleep")
+        XCTAssertEqual(presentation.subtitle, "LidAwake is waiting for the safety check to finish.")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testRestoringNormalSleep() {
-        let p = make(active: true, stopping: true)
-        XCTAssertEqual(p.stateLabel, "Ending")
-        XCTAssertEqual(p.statusText, "Restoring normal sleep")
-        XCTAssertEqual(p.subtitle, "The safety check is restoring normal sleep.")
+        let presentation = make(active: true, stopping: true)
+        XCTAssertEqual(presentation.stateLabel, "Ending")
+        XCTAssertEqual(presentation.statusText, "Restoring normal sleep")
+        XCTAssertEqual(presentation.subtitle, "The safety check is restoring normal sleep.")
     }
 
     func testLowBatteryOnBatteryPower() {
-        let p = make(onAC: false, battery: 15, floor: 20)
-        XCTAssertEqual(p.statusText, "Battery is below your limit")
-        XCTAssertEqual(p.subtitle, "Charge above 20% or lower the limit.")
-        XCTAssertEqual(p.powerText, "15% · Battery")
-        XCTAssertTrue(p.isLowBattery)
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(onAC: false, battery: 15, floor: 20)
+        XCTAssertEqual(presentation.statusText, "Battery is below your limit")
+        XCTAssertEqual(presentation.subtitle, "Charge above 20% or lower the limit.")
+        XCTAssertEqual(presentation.powerText, "15% · Battery")
+        XCTAssertTrue(presentation.isLowBattery)
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testBatteryAtFloorWhileChargingIsNotLow() {
-        let p = make(onAC: false, charging: true, battery: 15, floor: 20)
-        XCTAssertFalse(p.isLowBattery)
-        XCTAssertEqual(p.powerText, "15% · Charging")
+        let presentation = make(onAC: false, charging: true, battery: 15, floor: 20)
+        XCTAssertFalse(presentation.isLowBattery)
+        XCTAssertEqual(presentation.powerText, "15% · Charging")
     }
 
     func testThermalPressure() {
-        let p = make(thermal: .serious)
-        XCTAssertEqual(p.statusText, "The Mac is too hot to start")
-        XCTAssertEqual(p.subtitle, "Let it cool, then try again.")
-        XCTAssertEqual(p.thermalText, "Hot")
-        XCTAssertTrue(p.isThermallyConstrained)
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(thermal: .serious)
+        XCTAssertEqual(presentation.statusText, "The Mac is too hot to start")
+        XCTAssertEqual(presentation.subtitle, "Let it cool, then try again.")
+        XCTAssertEqual(presentation.thermalText, "Hot")
+        XCTAssertTrue(presentation.isThermallyConstrained)
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testUnknownBattery() {
-        let p = make(battery: nil, batteryKnown: false)
-        XCTAssertEqual(p.statusText, "Battery state unavailable")
-        XCTAssertEqual(p.powerText, "Battery unknown")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(battery: nil, batteryKnown: false)
+        XCTAssertEqual(presentation.statusText, "Battery state unavailable")
+        XCTAssertEqual(presentation.powerText, "Battery unknown")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testBatteryPercentageMissingOnBattery() {
-        let p = make(onAC: false, battery: nil, batteryKnown: true)
-        XCTAssertEqual(p.statusText, "Battery state unavailable")
-        XCTAssertEqual(p.powerText, "Battery unknown")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(onAC: false, battery: nil, batteryKnown: true)
+        XCTAssertEqual(presentation.statusText, "Battery state unavailable")
+        XCTAssertEqual(presentation.powerText, "Battery unknown")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testPowerTextOnACWithoutBatteryReading() {
-        let p = make(onAC: true, battery: nil, batteryKnown: true)
-        XCTAssertEqual(p.powerText, "AC power")
-        XCTAssertEqual(p.statusText, "Normal sleep")
-        XCTAssertFalse(p.isWarning)
+        let presentation = make(onAC: true, battery: nil, batteryKnown: true)
+        XCTAssertEqual(presentation.powerText, "AC power")
+        XCTAssertEqual(presentation.statusText, "Normal sleep")
+        XCTAssertFalse(presentation.isWarning)
     }
 
     func testThermalPressureWithGuardOff() {
-        let p = make(thermalGuard: false, thermal: .serious)
-        XCTAssertEqual(p.statusText, "Normal sleep")
-        XCTAssertTrue(p.isThermallyConstrained)
-        XCTAssertFalse(p.isWarning)
+        let presentation = make(thermalGuard: false, thermal: .serious)
+        XCTAssertEqual(presentation.statusText, "Normal sleep")
+        XCTAssertTrue(presentation.isThermallyConstrained)
+        XCTAssertFalse(presentation.isWarning)
     }
 
     func testExternalSleepFlag() {
-        let p = make(externalFlag: true)
-        XCTAssertEqual(p.statusText, "Sleep is already off")
-        XCTAssertEqual(p.subtitle, "Sleep was disabled outside LidAwake.")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(externalFlag: true)
+        XCTAssertEqual(presentation.statusText, "Sleep is already off")
+        XCTAssertEqual(presentation.subtitle, "Sleep was disabled outside LidAwake.")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testActiveBatteryRiskNote() {
-        let p = make(active: true, onAC: false, battery: 23, floor: 20)
-        XCTAssertEqual(p.riskNote, "Battery at 23%; this session stops at 20%.")
-        XCTAssertTrue(p.isWarning)
-        XCTAssertFalse(p.isLowBattery)
+        let presentation = make(active: true, onAC: false, battery: 23, floor: 20)
+        XCTAssertEqual(presentation.riskNote, "Battery at 23%; this session stops at 20%.")
+        XCTAssertTrue(presentation.isWarning)
+        XCTAssertFalse(presentation.isLowBattery)
     }
 
     func testActiveThermalRiskNote() {
-        let p = make(active: true, thermalGuard: true, thermal: .serious)
-        XCTAssertEqual(p.riskNote, "The Mac is warm; this session may stop.")
-        XCTAssertTrue(p.isWarning)
+        let presentation = make(active: true, thermalGuard: true, thermal: .serious)
+        XCTAssertEqual(presentation.riskNote, "The Mac is warm; this session may stop.")
+        XCTAssertTrue(presentation.isWarning)
     }
 
     func testActiveThermalRiskSuppressedWhenGuardOff() {
-        let p = make(active: true, thermalGuard: false, thermal: .serious)
-        XCTAssertNil(p.riskNote)
-        XCTAssertFalse(p.isWarning)
+        let presentation = make(active: true, thermalGuard: false, thermal: .serious)
+        XCTAssertNil(presentation.riskNote)
+        XCTAssertFalse(presentation.isWarning)
     }
 
     func testWatchdogStates() {
@@ -248,8 +248,8 @@ final class SessionPresentationTests: XCTestCase {
             reason: .battery,
             date: Date(timeIntervalSince1970: 1_700_000_000)
         )
-        let p = make(event: event)
-        XCTAssertEqual(p.eventNote, "Last session ended at the battery limit.")
+        let presentation = make(event: event)
+        XCTAssertEqual(presentation.eventNote, "Last session ended at the battery limit.")
     }
 
     func testLastStopReasons() {
@@ -265,6 +265,10 @@ final class SessionPresentationTests: XCTestCase {
         XCTAssertEqual(
             make(event: DisarmEvent(reason: .lidOpened, date: now)).eventNote,
             "Last session ended when the lid opened."
+        )
+        XCTAssertEqual(
+            make(event: DisarmEvent(reason: .clamshellIneffective, date: now)).eventNote,
+            "Last session ended because lid-close sleep was not blocked."
         )
         XCTAssertEqual(
             make(event: DisarmEvent(reason: .watchdog, date: now)).eventNote,

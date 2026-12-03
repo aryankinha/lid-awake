@@ -331,6 +331,8 @@ public enum SessionPresentationBuilder {
             return "Last session ended because the Mac got hot."
         case .lidOpened:
             return "Last session ended when the lid opened."
+        case .clamshellIneffective:
+            return "Last session ended because lid-close sleep was not blocked."
         case .watchdog:
             return "Last session ended by the safety check."
         case .error:

@@ -74,8 +74,24 @@ public final class SessionController {
         do {
             switch config.mode {
             case .clamshell:
+                // Record ownership before the kernel bit so the watchdog can
+                // recover an orphaned override even if session.json vanishes.
+                try leaseStore.setClamshellOwnedMarker(true)
                 try system.setClamshellOverride(true)
+                // With the lid already closed, the kernel property is a direct
+                // read-back. Refuse to claim success when macOS still says the
+                // closed lid would sleep; the rollback path clears the bit.
+                let after = system.snapshot()
+                if after.lidStateKnown,
+                   after.lidClosed,
+                   after.clamshellCausesSleepKnown,
+                   after.clamshellCausesSleep {
+                    throw LidAwakeError.clamshellIneffective
+                }
             case .system:
+                // Write ownership evidence before the global flag, so corrupt
+                // lease recovery can distinguish our flag from an external one.
+                try leaseStore.setPmsetOwnedMarker(true)
                 try system.setSystemSleepDisabled(true)
                 let after = system.snapshot()
                 guard after.sleepDisabledKnown && after.sleepDisabled else {
@@ -89,6 +105,9 @@ public final class SessionController {
             switch config.mode {
             case .clamshell:
                 do { try system.setClamshellOverride(false) } catch { rollbackFailed = true }
+                if !rollbackFailed {
+                    try? leaseStore.setClamshellOwnedMarker(false)
+                }
             case .system:
                 do {
                     try system.setSystemSleepDisabled(false)
@@ -96,6 +115,9 @@ public final class SessionController {
                     rollbackFailed = !after.sleepDisabledKnown || after.sleepDisabled
                 } catch {
                     rollbackFailed = true
+                }
+                if !rollbackFailed {
+                    try? leaseStore.setPmsetOwnedMarker(false)
                 }
             }
             self.helperPID = nil
@@ -109,7 +131,10 @@ public final class SessionController {
         }
 
         active = session
-        leaseStore.appendLog("ARM mode=\(config.mode.rawValue) deadline=\(String(describing: deadline)) trip=\(config.tripMode) floor=\(config.batteryFloor)")
+        leaseStore.appendLog(
+            "ARM mode=\(config.mode.rawValue) deadline=\(String(describing: deadline)) "
+                + "trip=\(config.tripMode) floor=\(config.batteryFloor)"
+        )
         return session
     }
 
@@ -121,9 +146,15 @@ public final class SessionController {
         stopping = true
         var restoreError: Error?
         var restored = false
+        var foreignLease = false
         do {
             try leaseStore.update { lease in
-                guard let existing = lease, owns(existing) else { return }
+                if let existing = lease {
+                    guard owns(existing) else {
+                        foreignLease = true
+                        return
+                    }
+                }
                 do {
                     switch session.mode {
                     case .clamshell:
@@ -132,22 +163,42 @@ public final class SessionController {
                         try system.setSystemSleepDisabled(false)
                         let after = system.snapshot()
                         guard after.sleepDisabledKnown && !after.sleepDisabled else {
-                            throw LidAwakeError.pmsetFailed(-1, "pmset did not restore sleep (state unknown or still on)")
+                            throw LidAwakeError.pmsetFailed(
+                                -1,
+                                "pmset did not restore sleep (state unknown or still on)"
+                            )
                         }
                     }
                     restored = true
                     lease = nil
                 } catch {
-                    // Keep the existing helper identity available to the watchdog
-                    // while the app is still holding that helper.
-                    var pending = existing
+                    // Keep a stopping lease so the watchdog can retry. If the
+                    // ownership record disappeared, recreate one from the live
+                    // local session instead of reporting a silent success.
+                    var pending = lease ?? makeLease(session: session, stopping: true)
                     pending.stopping = true
                     pending.updatedAt = now()
                     lease = pending
                     restoreError = error
                 }
             }
+            if foreignLease {
+                // Abandon the local view but do not claim success: a clean
+                // shutdown must not delete another process's recovery record.
+                abandonLocalSession()
+                throw LidAwakeError.foreignSession
+            }
             if let restoreError { throw restoreError }
+            if restored {
+                // Marker cleanup runs outside the lease lock; calling back into
+                // the store from inside update() would recursively flock it.
+                switch session.mode {
+                case .clamshell:
+                    try? leaseStore.setClamshellOwnedMarker(false)
+                case .system:
+                    try? leaseStore.setPmsetOwnedMarker(false)
+                }
+            }
             abandonLocalSession()
             if restored { leaseStore.appendLog("DISARM reason=\(reason.rawValue)") }
         } catch {
@@ -180,6 +231,15 @@ public final class SessionController {
         }
 
         let snapshot = currentSnapshot ?? system.snapshot()
+        if session.mode == .clamshell,
+           snapshot.lidStateKnown,
+           snapshot.lidClosed,
+           snapshot.clamshellCausesSleepKnown,
+           snapshot.clamshellCausesSleep {
+            // The selector can stop being effective mid-session. Do not keep
+            // claiming the lid is protected when the kernel says otherwise.
+            return .clamshellIneffective
+        }
         if session.mode == .system {
             // The fallback owns a global flag. If IOKit can no longer confirm
             // it, stop claiming the Mac is protected and let the app restore.
@@ -236,15 +296,6 @@ public final class SessionController {
 
     public func owns(_ lease: SessionLease) -> Bool {
         lease.ownerID == ownerID && lease.pid == pid && lease.bootID == bootID
-    }
-
-    /// Called at app launch. Returns a stale lease if one exists.
-    public func loadExistingLease() -> SessionLease? {
-        try? leaseStore.load()
-    }
-
-    public func clearLease() {
-        try? leaseStore.save(nil)
     }
 
     private func effectiveDeadline(config: SessionConfig, start: Date) -> Date? {

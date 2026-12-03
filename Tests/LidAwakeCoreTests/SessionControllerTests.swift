@@ -31,20 +31,33 @@ final class MemoryLeaseStore: LeaseStoring {
     var lease: SessionLease?
     var health: WatchdogHealth?
     var log: [String] = []
+    var pmsetOwned = false
+    var clamshellOwned = false
 
     func load() throws -> SessionLease? { lease }
     func save(_ lease: SessionLease?) throws { self.lease = lease }
     func saveHealth(_ health: WatchdogHealth) throws { self.health = health }
     func loadHealth() throws -> WatchdogHealth? { health }
     func appendLog(_ line: String) { log.append(line) }
+    func setPmsetOwnedMarker(_ owned: Bool) throws { pmsetOwned = owned }
+    func hasPmsetOwnedMarker() -> Bool { pmsetOwned }
+    func setClamshellOwnedMarker(_ owned: Bool) throws { clamshellOwned = owned }
+    func hasClamshellOwnedMarker() -> Bool { clamshellOwned }
 }
 
 final class ThrowingLeaseStore: LeaseStoring {
+    var pmsetOwned = false
+    var clamshellOwned = false
+
     func load() throws -> SessionLease? { throw LidAwakeError.invalidLease("corrupt") }
     func save(_ lease: SessionLease?) throws {}
     func saveHealth(_ health: WatchdogHealth) throws {}
     func loadHealth() throws -> WatchdogHealth? { nil }
     func appendLog(_ line: String) {}
+    func setPmsetOwnedMarker(_ owned: Bool) throws { pmsetOwned = owned }
+    func hasPmsetOwnedMarker() -> Bool { pmsetOwned }
+    func setClamshellOwnedMarker(_ owned: Bool) throws { clamshellOwned = owned }
+    func hasClamshellOwnedMarker() -> Bool { clamshellOwned }
 }
 
 final class SessionControllerTests: XCTestCase {
@@ -91,6 +104,70 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertTrue(store.lease?.ownsPmset ?? false)
     }
 
+    func testDisarmThrowsOnForeignLease() throws {
+        let system = FakeSystem()
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 60))
+        var foreign = try XCTUnwrap(store.lease)
+        foreign.pid = 9999
+        store.lease = foreign
+
+        XCTAssertThrowsError(try controller.disarm(reason: .user)) { error in
+            XCTAssertEqual(error as? LidAwakeError, .foreignSession)
+        }
+        XCTAssertNil(controller.active)
+        XCTAssertEqual(system.clamshellCalls, [true])
+        XCTAssertEqual(store.lease, foreign)
+    }
+
+    func testClamshellIneffectiveMidSessionDisarms() throws {
+        let system = FakeSystem(state: SystemSnapshot(lidClosed: false))
+        let controller = makeController(system: system)
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 600))
+
+        system.state.lidClosed = true
+        system.state.clamshellCausesSleep = true
+
+        XCTAssertEqual(controller.tick(now: now), .clamshellIneffective)
+    }
+
+    func testClamshellModeTracksOwnershipMarker() throws {
+        let system = FakeSystem()
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 60))
+        XCTAssertTrue(store.clamshellOwned)
+
+        try controller.disarm(reason: .user)
+        XCTAssertFalse(store.clamshellOwned)
+    }
+
+    func testSystemModeTracksPmsetOwnershipMarker() throws {
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+
+        try controller.arm(config: SessionConfig(mode: .system, duration: 60))
+        XCTAssertTrue(store.pmsetOwned)
+
+        try controller.disarm(reason: .user)
+        XCTAssertFalse(store.pmsetOwned)
+    }
+
+    func testFailedSystemDisarmKeepsMarkerForWatchdog() throws {
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+        try controller.arm(config: SessionConfig(mode: .system, duration: 60))
+        system.pmsetError = LidAwakeError.pmsetFailed(-1, "denied")
+
+        XCTAssertThrowsError(try controller.disarm(reason: .user))
+        XCTAssertTrue(store.pmsetOwned)
+        XCTAssertTrue(store.lease?.stopping ?? false)
+    }
+
     func testSystemModeDetectsLostFlag() throws {
         let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
         let store = MemoryLeaseStore()
@@ -101,6 +178,20 @@ final class SessionControllerTests: XCTestCase {
 
         system.state.sleepDisabled = false
         XCTAssertEqual(controller.tick(now: now.addingTimeInterval(2)), .error)
+    }
+
+    func testArmRejectsClosedLidWhenClamshellStillCausesSleep() {
+        let system = FakeSystem(state: SystemSnapshot(
+            lidClosed: true,
+            clamshellCausesSleep: true
+        ))
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+
+        XCTAssertThrowsError(try controller.arm(config: SessionConfig(mode: .clamshell)))
+        XCTAssertNil(controller.active)
+        XCTAssertNil(store.lease)
+        XCTAssertEqual(system.clamshellCalls, [true, false])
     }
 
     func testArmFailureKeepsStoppingLeaseWhenRollbackFails() {
@@ -148,6 +239,37 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(system.clamshellCalls, [true, false])
         XCTAssertNil(store.lease)
         XCTAssertNil(controller.active)
+    }
+
+    func testDisarmRestoresWhenLeaseFileDisappeared() throws {
+        let system = FakeSystem()
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 60))
+
+        // Simulate manual deletion of the ownership record while the kernel
+        // flag is still set. Disarm must not report success without clearing it.
+        store.lease = nil
+        try controller.disarm(reason: .user)
+
+        XCTAssertEqual(system.clamshellCalls, [true, false])
+        XCTAssertNil(controller.active)
+        XCTAssertNil(store.lease)
+    }
+
+    func testDisarmFailureRecreatesStoppingLeaseWhenLeaseFileDisappeared() throws {
+        let system = FakeSystem()
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 60))
+        store.lease = nil
+        system.clamshellError = LidAwakeError.clamshellSelectorFailed(-4)
+
+        XCTAssertThrowsError(try controller.disarm(reason: .user))
+        let recovered = try XCTUnwrap(store.lease)
+        XCTAssertTrue(recovered.stopping)
+        XCTAssertTrue(controller.owns(recovered))
+        XCTAssertNotNil(controller.active)
     }
 
     func testDisarmFailureKeepsLeaseForWatchdog() throws {
@@ -332,7 +454,8 @@ final class WatchdogRunnerTests: XCTestCase {
         deadline: Date? = nil,
         mode: SleepMode = .clamshell,
         stopping: Bool = false,
-        helperPID: Int32? = nil
+        helperPID: Int32? = nil,
+        ownsPmset: Bool? = nil
     ) -> SessionLease {
         SessionLease(
             pid: pid,
@@ -344,7 +467,7 @@ final class WatchdogRunnerTests: XCTestCase {
             tripMode: true,
             batteryFloor: 20,
             thermalGuard: true,
-            ownsPmset: mode == .system,
+            ownsPmset: ownsPmset ?? (mode == .system),
             stopping: stopping,
             helperPID: helperPID
         )
@@ -474,6 +597,23 @@ final class WatchdogRunnerTests: XCTestCase {
         XCTAssertNil(store.lease)
     }
 
+    func testNoLeaseWithClamshellMarkerClearsOrphanedOverride() {
+        let store = MemoryLeaseStore()
+        store.clamshellOwned = true
+        let system = FakeSystem()
+        let runner = WatchdogRunner(
+            leaseStore: store,
+            system: system,
+            now: { self.now },
+            bootID: "boot-1",
+            processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "orphaned clamshell marker"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+        XCTAssertFalse(store.clamshellOwned)
+    }
+
     func testNoLeaseNeverClearsExternalState() {
         let store = MemoryLeaseStore()
         let system = FakeSystem(state: SystemSnapshot(sleepDisabled: true))
@@ -504,6 +644,215 @@ final class WatchdogRunnerTests: XCTestCase {
         XCTAssertEqual(system.clamshellCalls, [false])
     }
 
+    func testCorruptLeaseLeavesExternalPmsetFlagAlone() {
+        let store = ThrowingLeaseStore()
+        store.pmsetOwned = false
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: true))
+        let runner = WatchdogRunner(
+            leaseStore: store,
+            system: system,
+            now: { self.now },
+            bootID: "boot-1",
+            processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "corrupt lease"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+        XCTAssertTrue(system.pmsetCalls.isEmpty)
+    }
+
+    func testCorruptOwnedLeaseClearsPmsetFlag() {
+        let store = ThrowingLeaseStore()
+        store.pmsetOwned = true
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: true))
+        let runner = WatchdogRunner(
+            leaseStore: store,
+            system: system,
+            now: { self.now },
+            bootID: "boot-1",
+            processAlive: { _ in true },
+            pmsetGrantInstalled: { true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "corrupt lease"))
+        XCTAssertEqual(system.pmsetCalls, [false])
+        XCTAssertFalse(store.pmsetOwned)
+    }
+
+    func testStoppingLeaseClears() {
+        let store = MemoryLeaseStore()
+        store.lease = lease(stopping: true)
+        let system = FakeSystem()
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "session is stopping"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+        XCTAssertNil(store.lease)
+    }
+
+    func testBatteryFloorClears() {
+        let store = MemoryLeaseStore()
+        store.lease = lease()
+        let system = FakeSystem(state: SystemSnapshot(
+            onAC: false, batteryPercent: 19, charging: false
+        ))
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "stored battery floor reached"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+    }
+
+    func testBatteryFloorWhileChargingIsHealthy() {
+        let store = MemoryLeaseStore()
+        store.lease = lease()
+        let system = FakeSystem(state: SystemSnapshot(
+            onAC: false, batteryPercent: 19, charging: true
+        ))
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .healthy)
+        XCTAssertTrue(system.clamshellCalls.isEmpty)
+    }
+
+    func testThermalGuardClears() {
+        let store = MemoryLeaseStore()
+        store.lease = lease()
+        let system = FakeSystem(state: SystemSnapshot(thermalState: .serious))
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "thermal protection triggered"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+    }
+
+    func testThermalGuardOffIsHealthy() {
+        let store = MemoryLeaseStore()
+        var current = lease()
+        current.thermalGuard = false
+        store.lease = current
+        let system = FakeSystem(state: SystemSnapshot(thermalState: .critical))
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .healthy)
+        XCTAssertTrue(system.clamshellCalls.isEmpty)
+    }
+
+    func testClockMovedBackwardsClears() {
+        let store = MemoryLeaseStore()
+        store.lease = lease(updated: now.addingTimeInterval(60))
+        let system = FakeSystem()
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "clock moved backwards"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+    }
+
+    func testSystemLeaseWithoutPmsetOwnershipDoesNotClearFlag() {
+        let store = MemoryLeaseStore()
+        store.lease = lease(
+            updated: now.addingTimeInterval(-30),
+            mode: .system,
+            ownsPmset: false
+        )
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: true))
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "lease expired"))
+        XCTAssertTrue(system.pmsetCalls.isEmpty)
+        XCTAssertNil(store.lease)
+    }
+
+    func testHelperIsNotKilledWhenClearFails() {
+        let store = MemoryLeaseStore()
+        store.lease = lease(updated: now.addingTimeInterval(-30), helperPID: 77)
+        let system = FakeSystem()
+        system.clamshellError = LidAwakeError.clamshellSelectorFailed(-3)
+        var killed: [Int32] = []
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true },
+            isHelperProcess: { _ in true },
+            killHelper: { killed.append($0) }
+        )
+
+        guard case .clearFailed = runner.runOnce() else {
+            return XCTFail("expected clearFailed")
+        }
+        XCTAssertTrue(killed.isEmpty)
+        XCTAssertNotNil(store.lease)
+    }
+
+    func testHelperIsKilledAfterRestore() {
+        let store = MemoryLeaseStore()
+        store.lease = lease(updated: now.addingTimeInterval(-30), helperPID: 77)
+        let system = FakeSystem()
+        var killed: [Int32] = []
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true },
+            isHelperProcess: { _ in true },
+            killHelper: { killed.append($0) }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "lease expired"))
+        XCTAssertEqual(killed, [77])
+        XCTAssertEqual(system.clamshellCalls, [false])
+    }
+
+    func testNonCaffeinateHelperIsNotKilled() {
+        let store = MemoryLeaseStore()
+        store.lease = lease(updated: now.addingTimeInterval(-30), helperPID: 77)
+        let system = FakeSystem()
+        var killed: [Int32] = []
+        let runner = WatchdogRunner(
+            leaseStore: store, system: system, now: { self.now },
+            bootID: "boot-1", processAlive: { _ in true },
+            isHelperProcess: { _ in false },
+            killHelper: { killed.append($0) }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "lease expired"))
+        XCTAssertTrue(killed.isEmpty)
+        XCTAssertEqual(system.clamshellCalls, [false])
+    }
+
+    func testLeaseFileDisappearingStillClearsClamshell() {
+        let store = VanishingLeaseStore()
+        store.lease = lease(updated: now.addingTimeInterval(-30))
+        let system = FakeSystem()
+        let runner = WatchdogRunner(
+            leaseStore: store,
+            system: system,
+            now: { self.now },
+            bootID: "boot-1",
+            processAlive: { _ in true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "lease expired"))
+        XCTAssertEqual(system.clamshellCalls, [false])
+        XCTAssertNil(store.lease)
+    }
+
     func testClearFailureKeepsLease() {
         let store = MemoryLeaseStore()
         store.lease = lease(updated: now.addingTimeInterval(-30))
@@ -522,6 +871,20 @@ final class WatchdogRunnerTests: XCTestCase {
         }
         XCTAssertNotNil(store.lease)
     }
+}
+
+final class VanishingLeaseStore: LeaseStoring {
+    var lease: SessionLease?
+
+    func load() throws -> SessionLease? {
+        defer { lease = nil }
+        return lease
+    }
+
+    func save(_ lease: SessionLease?) throws { self.lease = lease }
+    func saveHealth(_ health: WatchdogHealth) throws {}
+    func loadHealth() throws -> WatchdogHealth? { nil }
+    func appendLog(_ line: String) {}
 }
 
 final class FileLeaseStoreTests: XCTestCase {
@@ -582,10 +945,116 @@ final class FileLeaseStoreTests: XCTestCase {
         controller.renewLease()
         XCTAssertEqual(try store.load(), replacement)
 
-        try controller.disarm(reason: .user)
+        XCTAssertThrowsError(try controller.disarm(reason: .user)) { error in
+            XCTAssertEqual(error as? LidAwakeError, .foreignSession)
+        }
         XCTAssertNil(controller.active)
         XCTAssertEqual(try store.load(), replacement)
+        // arm, watchdog recovery clear, replacement arm; the original must not
+        // add another clear for the replacement's bit.
         XCTAssertEqual(system.clamshellCalls, [true, false, true])
+    }
+
+    func testUpdateCreatesMissingSupportDirectory() throws {
+        let missing = directory.appendingPathComponent("missing", isDirectory: true)
+        let store = FileLeaseStore(directory: missing)
+        let lease = SessionLease(
+            pid: 42,
+            bootID: "boot",
+            mode: .clamshell,
+            startedAt: Date(timeIntervalSince1970: 100),
+            updatedAt: Date(timeIntervalSince1970: 200),
+            deadline: nil,
+            tripMode: false,
+            batteryFloor: 20,
+            thermalGuard: true,
+            ownsPmset: false
+        )
+
+        try store.update { current in
+            XCTAssertNil(current)
+            current = lease
+        }
+
+        XCTAssertEqual(try store.load(), lease)
+    }
+
+    func testDisarmRestoresAfterSupportDirectoryRemoved() throws {
+        let store = FileLeaseStore(directory: directory)
+        let system = FakeSystem()
+        let controller = SessionController(
+            system: system,
+            leaseStore: store,
+            bootID: "boot",
+            pid: 123
+        )
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 60))
+        try FileManager.default.removeItem(at: directory)
+
+        try controller.disarm(reason: .user)
+
+        XCTAssertEqual(system.clamshellCalls, [true, false])
+        XCTAssertNil(controller.active)
+        XCTAssertNil(try store.load())
+    }
+
+    func testSystemDisarmWithFileStoreDoesNotDeadlock() throws {
+        let store = FileLeaseStore(directory: directory)
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
+        let controller = SessionController(
+            system: system,
+            leaseStore: store,
+            bootID: "boot",
+            pid: 123
+        )
+        try controller.arm(config: SessionConfig(mode: .system, duration: 60))
+
+        let finished = expectation(description: "disarm returns")
+        DispatchQueue.global().async {
+            try? controller.disarm(reason: .user)
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 2)
+
+        XCTAssertEqual(system.pmsetCalls, [true, false])
+        XCTAssertNil(try store.load())
+        XCTAssertFalse(store.hasPmsetOwnedMarker())
+    }
+
+    func testLogRotatesAtSizeLimit() throws {
+        let store = FileLeaseStore(directory: directory)
+        let line = String(repeating: "x", count: 1024)
+        for _ in 0..<300 {
+            store.appendLog(line)
+        }
+
+        let rotated = store.logURL.appendingPathExtension("1")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: rotated.path))
+        let attributes = try FileManager.default.attributesOfItem(atPath: store.logURL.path)
+        let size = try XCTUnwrap(attributes[.size] as? NSNumber).intValue
+        XCTAssertLessThan(size, 256 * 1024)
+    }
+
+    func testPmsetOwnershipMarkerRoundTrip() throws {
+        let store = FileLeaseStore(directory: directory)
+        XCTAssertFalse(store.hasPmsetOwnedMarker())
+
+        try store.setPmsetOwnedMarker(true)
+        XCTAssertTrue(store.hasPmsetOwnedMarker())
+
+        try store.setPmsetOwnedMarker(false)
+        XCTAssertFalse(store.hasPmsetOwnedMarker())
+    }
+
+    func testClamshellOwnershipMarkerRoundTrip() throws {
+        let store = FileLeaseStore(directory: directory)
+        XCTAssertFalse(store.hasClamshellOwnedMarker())
+
+        try store.setClamshellOwnedMarker(true)
+        XCTAssertTrue(store.hasClamshellOwnedMarker())
+
+        try store.setClamshellOwnedMarker(false)
+        XCTAssertFalse(store.hasClamshellOwnedMarker())
     }
 
     func testHealthRoundTrip() throws {

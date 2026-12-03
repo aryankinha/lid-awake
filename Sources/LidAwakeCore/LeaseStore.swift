@@ -9,6 +9,12 @@ public protocol LeaseStoring: AnyObject {
     func saveHealth(_ health: WatchdogHealth) throws
     func loadHealth() throws -> WatchdogHealth?
     func appendLog(_ line: String)
+    /// Backup ownership evidence for the system-wide pmset flag. It survives a
+    /// corrupt session.json and prevents recovery from clearing an external flag.
+    func setPmsetOwnedMarker(_ owned: Bool) throws
+    func hasPmsetOwnedMarker() -> Bool
+    func setClamshellOwnedMarker(_ owned: Bool) throws
+    func hasClamshellOwnedMarker() -> Bool
 }
 
 public extension LeaseStoring {
@@ -23,6 +29,11 @@ public extension LeaseStoring {
         try change(&after)
         if before != after { try save(after) }
     }
+
+    func setPmsetOwnedMarker(_ owned: Bool) throws {}
+    func hasPmsetOwnedMarker() -> Bool { false }
+    func setClamshellOwnedMarker(_ owned: Bool) throws {}
+    func hasClamshellOwnedMarker() -> Bool { false }
 }
 
 private func requireUnownedState(_ existing: SessionLease?) throws {
@@ -39,6 +50,8 @@ public final class FileLeaseStore: LeaseStoring {
     public var healthURL: URL { directory.appendingPathComponent("watchdog-health.json") }
     public var logURL: URL { directory.appendingPathComponent("lidawake.log") }
     public var lockURL: URL { directory.appendingPathComponent("state.lock") }
+    public var pmsetMarkerURL: URL { directory.appendingPathComponent("pmset-owned") }
+    public var clamshellMarkerURL: URL { directory.appendingPathComponent("clamshell-owned") }
 
     private let fileManager = FileManager.default
     private let encoder: JSONEncoder
@@ -72,7 +85,10 @@ public final class FileLeaseStore: LeaseStoring {
 
     /// Keep ownership validation and changes to the shared sleep state under the same lock.
     public func update(_ change: (inout SessionLease?) throws -> Void) throws {
-        guard fileManager.fileExists(atPath: directory.path) else { return }
+        // A write operation must run even when the support directory or lease
+        // disappeared. Returning early here would let a disarm report success
+        // without restoring the kernel flag.
+        try ensureDirectory()
         try withLock {
             let before = try readLease()
             var after = before
@@ -131,12 +147,57 @@ public final class FileLeaseStore: LeaseStoring {
         }
     }
 
+    public func setPmsetOwnedMarker(_ owned: Bool) throws {
+        try setMarker(at: pmsetMarkerURL, owned: owned)
+    }
+
+    /// True only when the marker was written by a LidAwake session on this
+    /// boot. A stale marker from a previous boot is ignored.
+    public func hasPmsetOwnedMarker() -> Bool {
+        hasMarker(at: pmsetMarkerURL)
+    }
+
+    public func setClamshellOwnedMarker(_ owned: Bool) throws {
+        try setMarker(at: clamshellMarkerURL, owned: owned)
+    }
+
+    public func hasClamshellOwnedMarker() -> Bool {
+        hasMarker(at: clamshellMarkerURL)
+    }
+
+    private func setMarker(at url: URL, owned: Bool) throws {
+        if owned {
+            try ensureDirectory()
+            try withLock {
+                let data = Data(SystemInfo.bootID.utf8)
+                try data.write(to: url, options: .atomic)
+                try? fileManager.setAttributes(
+                    [.posixPermissions: 0o600],
+                    ofItemAtPath: url.path
+                )
+            }
+        } else if fileManager.fileExists(atPath: directory.path) {
+            try withLock {
+                if fileManager.fileExists(atPath: url.path) {
+                    try fileManager.removeItem(at: url)
+                }
+            }
+        }
+    }
+
+    private func hasMarker(at url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let marker = String(data: data, encoding: .utf8) else { return false }
+        return marker == SystemInfo.bootID
+    }
+
     public func clearAll() {
         try? fileManager.removeItem(at: directory)
     }
 
     public func appendLog(_ line: String) {
         try? ensureDirectory()
+        rotateLogIfNeeded()
         let formatter = ISO8601DateFormatter()
         let entry = "\(formatter.string(from: Date())) \(line)\n"
         guard let data = entry.data(using: .utf8) else { return }
@@ -149,6 +210,16 @@ public final class FileLeaseStore: LeaseStoring {
             try? data.write(to: logURL, options: .atomic)
             try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: logURL.path)
         }
+    }
+
+    private func rotateLogIfNeeded() {
+        let limit = 256 * 1024
+        guard let attributes = try? fileManager.attributesOfItem(atPath: logURL.path),
+              let size = attributes[.size] as? NSNumber,
+              size.intValue >= limit else { return }
+        let previous = logURL.appendingPathExtension("1")
+        try? fileManager.removeItem(at: previous)
+        try? fileManager.moveItem(at: logURL, to: previous)
     }
 
     private func ensureDirectory() throws {

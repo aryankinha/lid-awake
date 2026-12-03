@@ -29,6 +29,7 @@ private struct StatusPayload: Codable {
     var thermalState: Int
     var lowPowerMode: Bool
     var lease: SessionLease?
+    var leaseError: String?
     var watchdogHealth: WatchdogHealth?
     var watchdogLoaded: Bool
 }
@@ -36,6 +37,15 @@ private struct StatusPayload: Codable {
 private func snapshotPayload() -> StatusPayload {
     let snapshot = monitor.snapshot()
     let installer = WatchdogInstaller(store: store)
+    let lease: SessionLease?
+    let leaseError: String?
+    do {
+        lease = try store.load()
+        leaseError = nil
+    } catch {
+        lease = nil
+        leaseError = error.localizedDescription
+    }
     return StatusPayload(
         sleepDisabled: snapshot.sleepDisabled,
         sleepDisabledKnown: snapshot.sleepDisabledKnown,
@@ -49,22 +59,39 @@ private func snapshotPayload() -> StatusPayload {
         charging: snapshot.charging,
         thermalState: snapshot.thermalState.rawValue,
         lowPowerMode: snapshot.lowPowerMode,
-        lease: try? store.load(),
+        lease: lease,
+        leaseError: leaseError,
         watchdogHealth: try? store.loadHealth(),
         watchdogLoaded: installer.isLoaded
     )
 }
 
+private func describe(_ snapshot: SystemSnapshot) -> String {
+    "sleepDisabled=\(snapshot.sleepDisabled) "
+        + "lidClosed=\(snapshot.lidClosed) "
+        + "clamshellCausesSleep=\(snapshot.clamshellCausesSleep)"
+}
+
 private func printStatus() {
     let payload = snapshotPayload()
+    let clamshell = payload.clamshellCausesSleepKnown
+        ? "\(payload.clamshellCausesSleep)"
+        : "unknown"
+    let battery = payload.batteryPercent.map { "\($0)%" } ?? "n/a"
+    let batteryNote = payload.batteryInfoKnown ? "" : " (unknown)"
     print("LidAwake status")
     print("  sleepDisabled:        \(payload.sleepDisabledKnown ? "\(payload.sleepDisabled)" : "unknown")")
     print("  lidClosed:            \(payload.lidStateKnown ? "\(payload.lidClosed)" : "unknown")")
-    print("  clamshellCausesSleep: \(payload.clamshellCausesSleepKnown ? "\(payload.clamshellCausesSleep)" : "unknown")")
-    print("  power:                \(payload.onAC ? "AC" : "Battery") \(payload.batteryPercent.map { "\($0)%" } ?? "n/a")\(payload.batteryInfoKnown ? "" : " (unknown)")")
+    print("  clamshellCausesSleep: \(clamshell)")
+    print("  power:                \(payload.onAC ? "AC" : "Battery") \(battery)\(batteryNote)")
     print("  charging:             \(payload.charging)")
     print("  thermalState:         \(payload.thermalState)")
-    print("  lease:                \(payload.lease == nil ? "none" : "present")")
+    if let leaseError = payload.leaseError {
+        let oneLine = leaseError.replacingOccurrences(of: "\n", with: " ")
+        print("  lease:                corrupt (\(oneLine))")
+    } else {
+        print("  lease:                \(payload.lease == nil ? "none" : "present")")
+    }
     print("  watchdogLoaded:       \(payload.watchdogLoaded)")
     if let lease = payload.lease {
         print("  lease.mode:           \(lease.mode.rawValue)")
@@ -73,20 +100,23 @@ private func printStatus() {
     }
 }
 
-private func usage() -> Never {
+private func usage(exitCode: Int32 = 64) -> Never {
     print("""
     usage: lidawake-ctl <command>
 
       status [--json]        Read live sleep/lid/battery/thermal state
+      doctor                 Read-only install/session/watchdog diagnostics
       clamshell on|off       Set or clear the private clamshell override
       probe [--json]         Set/clear the override and print state transitions
       arm [options]          Start a session and hold it until it auto-ends
-      disarm                 Clear the current session/override
+      disarm [--force]       Clear the current session/override
+                             --force breaks a live session owned elsewhere
       watchdog               Run the safety watchdog loop
       install-watchdog       Install the user LaunchAgent from this executable
       uninstall-watchdog     Remove the user LaunchAgent and copied helper
       install-login <app>    Install the app login LaunchAgent
       uninstall-login        Remove the app login LaunchAgent
+      version                Show the CLI/app version
       help                   Show this help
 
     arm options:
@@ -96,7 +126,28 @@ private func usage() -> Never {
       --battery-floor N      Battery floor (default 20)
       --no-thermal           Disable the thermal guard
     """)
-    exit(64)
+    exit(exitCode)
+}
+
+/// Refuse a selector-level command when another live process owns a session.
+/// `clamshell` and `probe` bypass the lease; they must not silently break it.
+private func refuseLiveForeignOwner() {
+    guard let lease = try? store.load(),
+          lease.pid != getpid(),
+          !lease.stopping,
+          SystemInfo.processIsAlive(lease.pid) else { return }
+    fputs(
+        "error: session owned by live process \(lease.pid); "
+            + "use `disarm --force` first\n",
+        stderr
+    )
+    exit(1)
+}
+
+private func printVersion() {
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        ?? "1.1.0"
+    print("lidawake-ctl \(version)")
 }
 
 private func requireClamshellArg(_ args: [String]) -> Bool {
@@ -113,28 +164,147 @@ guard let command = arguments.first else { usage() }
 
 switch command {
 case "status":
+    guard arguments.dropFirst().allSatisfy({ $0 == "--json" }) else { usage() }
     if arguments.contains("--json") {
         print(json(snapshotPayload()))
     } else {
         printStatus()
     }
 
+case "--version", "version":
+    printVersion()
+
+case "doctor":
+    let snapshot = monitor.snapshot()
+    let installer = WatchdogInstaller(store: store)
+    var failures = 0
+    var warnings = 0
+
+    func pass(_ message: String) { print("  PASS  \(message)") }
+    func warn(_ message: String) {
+        warnings += 1
+        print("  WARN  \(message)")
+    }
+    func fail(_ message: String) {
+        failures += 1
+        print("  FAIL  \(message)")
+    }
+
+    print("LidAwake doctor")
+    print("  boot: \(SystemInfo.bootID)")
+
+    if snapshot.sleepDisabledKnown {
+        pass("SleepDisabled reads as \(snapshot.sleepDisabled)")
+    } else {
+        warn("SleepDisabled is unavailable from IOKit")
+    }
+    if snapshot.lidStateKnown {
+        pass("lid reads as \(snapshot.lidClosed ? "closed" : "open")")
+    } else {
+        warn("lid state is unavailable from IOKit")
+    }
+    if snapshot.batteryInfoKnown {
+        pass("battery reads as \(snapshot.batteryPercent.map { "\($0)%" } ?? "unknown")")
+    } else {
+        warn("battery state is unavailable")
+    }
+
+    if installer.isLoaded {
+        pass("watchdog LaunchAgent is loaded")
+    } else {
+        fail("watchdog LaunchAgent is not loaded")
+    }
+
+    let health = try? store.loadHealth()
+    if let health {
+        if health.kind != "watchdog" {
+            fail("health file kind is \(health.kind), expected watchdog")
+        } else if health.bootID != SystemInfo.bootID {
+            fail("health file is from a previous boot")
+        } else if Date().timeIntervalSince(health.updatedAt) > 15 {
+            fail("watchdog heartbeat is stale")
+        } else {
+            pass("watchdog heartbeat is fresh (pid \(health.pid))")
+        }
+    } else {
+        fail("watchdog heartbeat is missing or unreadable")
+    }
+
+    let lease: SessionLease?
+    do {
+        lease = try store.load()
+    } catch {
+        fail("session lease is unreadable: \(error.localizedDescription)")
+        lease = nil
+    }
+
+    if let lease {
+        print("  ------ session -----")
+        print("  mode: \(lease.mode.rawValue)  stopping=\(lease.stopping)  ownsPmset=\(lease.ownsPmset)")
+        print("  pid: \(lease.pid)  helper: \(lease.helperPID.map(String.init) ?? "none")")
+        if lease.bootID != SystemInfo.bootID {
+            warn("lease is from a previous boot")
+        }
+        if lease.pid > 0, !SystemInfo.processIsAlive(lease.pid) {
+            warn("lease owner \(lease.pid) is not running; watchdog recovery is pending")
+        }
+        if !lease.stopping, Date().timeIntervalSince(lease.updatedAt) > 20 {
+            warn("lease has not been renewed for more than 20 s")
+        }
+        if let deadline = lease.deadline, Date() >= deadline {
+            warn("stored deadline has passed")
+        }
+        if let helperPID = lease.helperPID, helperPID > 0,
+           !WatchdogRunner.isCaffeinate(helperPID) {
+            warn("helper pid \(helperPID) is not a live caffeinate process")
+        }
+        if lease.mode == .system, lease.ownsPmset, !PmsetController().isGrantInstalled {
+            fail("system-mode lease owns pmset but the sudoers grant is missing")
+        }
+    } else {
+        pass("no session lease")
+        if snapshot.sleepDisabledKnown, snapshot.sleepDisabled {
+            warn("SleepDisabled is on without a LidAwake lease; it is external")
+        }
+    }
+
+    if PmsetController().isGrantInstalled {
+        pass("optional scoped pmset fallback is installed")
+    } else {
+        pass("optional scoped pmset fallback is not installed")
+    }
+
+    print("  ------ result ------")
+    if failures > 0 {
+        print("  \(failures) failure(s), \(warnings) warning(s)")
+        exit(1)
+    }
+    print("  OK (\(warnings) warning(s))")
+    exit(0)
+
 case "clamshell":
     let enabled = requireClamshellArg(arguments)
+    refuseLiveForeignOwner()
     do {
         try monitor.setClamshellOverride(enabled)
+        if !enabled {
+            try? store.setClamshellOwnedMarker(false)
+        }
         print("clamshell override \(enabled ? "ON" : "OFF")")
-        let after = monitor.snapshot()
-        print("sleepDisabled=\(after.sleepDisabled) lidClosed=\(after.lidClosed) clamshellCausesSleep=\(after.clamshellCausesSleep)")
+        print(describe(monitor.snapshot()))
     } catch {
         fputs("error: \(error.localizedDescription)\n", stderr)
         exit(1)
     }
 
 case "probe":
+    refuseLiveForeignOwner()
     let before = monitor.snapshot()
     do {
-        defer { try? monitor.setClamshellOverride(false) }
+        defer {
+            try? monitor.setClamshellOverride(false)
+            try? store.setClamshellOwnedMarker(false)
+        }
         try monitor.setClamshellOverride(true)
         Thread.sleep(forTimeInterval: 0.5)
         let on = monitor.snapshot()
@@ -146,26 +316,29 @@ case "probe":
             "before": [
                 "sleepDisabled": before.sleepDisabled,
                 "lidClosed": before.lidClosed,
-                "clamshellCausesSleep": before.clamshellCausesSleep,
+                "clamshellCausesSleep": before.clamshellCausesSleep
             ],
             "afterOn": [
                 "sleepDisabled": on.sleepDisabled,
                 "lidClosed": on.lidClosed,
-                "clamshellCausesSleep": on.clamshellCausesSleep,
+                "clamshellCausesSleep": on.clamshellCausesSleep
             ],
             "afterOff": [
                 "sleepDisabled": off.sleepDisabled,
                 "lidClosed": off.lidClosed,
-                "clamshellCausesSleep": off.clamshellCausesSleep,
-            ],
+                "clamshellCausesSleep": off.clamshellCausesSleep
+            ]
         ]
         if arguments.contains("--json") {
-            let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+            let data = try JSONSerialization.data(
+                withJSONObject: payload,
+                options: [.prettyPrinted, .sortedKeys]
+            )
             print(String(data: data, encoding: .utf8) ?? "{}")
         } else {
-            print("before:  sleepDisabled=\(before.sleepDisabled) lidClosed=\(before.lidClosed) clamshellCausesSleep=\(before.clamshellCausesSleep)")
-            print("afterOn: sleepDisabled=\(on.sleepDisabled) lidClosed=\(on.lidClosed) clamshellCausesSleep=\(on.clamshellCausesSleep)")
-            print("afterOff:sleepDisabled=\(off.sleepDisabled) lidClosed=\(off.lidClosed) clamshellCausesSleep=\(off.clamshellCausesSleep)")
+            print("before:  \(describe(before))")
+            print("afterOn: \(describe(on))")
+            print("afterOff:\(describe(off))")
         }
     } catch {
         fputs("error: \(error.localizedDescription)\n", stderr)
@@ -213,6 +386,25 @@ case "arm":
         fputs("error: safety watchdog is not healthy; run install.sh and retry\n", stderr)
         exit(1)
     }
+    if mode == .system, !PmsetController().isGrantInstalled {
+        fputs("error: the scoped pmset permission is not installed\n", stderr)
+        exit(1)
+    }
+    let preflightSnapshot = monitor.snapshot()
+    if preflightSnapshot.sleepDisabledKnown, preflightSnapshot.sleepDisabled {
+        fputs("error: sleep is already off outside LidAwake; clear it first\n", stderr)
+        exit(1)
+    }
+    if case .blocked(let message) = ArmPreflight.evaluate(
+        snapshot: preflightSnapshot,
+        mode: mode,
+        batteryFloor: batteryFloor,
+        thermalGuard: thermalGuard
+    ) {
+        fputs("error: \(message)\n", stderr)
+        exit(1)
+    }
+
     let controller = SessionController(system: monitor, leaseStore: store)
     let config = SessionConfig(
         mode: mode,
@@ -222,10 +414,51 @@ case "arm":
         thermalGuard: thermalGuard,
         maxDuration: 8 * 60 * 60
     )
+
+    // Match the app's revocable idle-sleep helper. Without it a CLI arm can
+    // idle-sleep even though the clamshell bit is set. `-w` makes caffeinate
+    // exit automatically if this process dies; the watchdog can also kill it.
+    let helper = Process()
+    helper.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+    helper.arguments = ["-i", "-w", "\(getpid())"]
+    helper.standardInput = FileHandle.nullDevice
+    helper.standardOutput = FileHandle.nullDevice
+    helper.standardError = FileHandle.nullDevice
     do {
-        let session = try controller.arm(config: config)
-        print("ARMED mode=\(session.mode.rawValue) trip=\(session.config.tripMode) floor=\(session.config.batteryFloor) deadline=\(session.deadline.map { ISO8601DateFormatter().string(from: $0) } ?? "none")")
+        try helper.run()
+    } catch {
+        fputs("error: could not start the idle-sleep helper: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
+    defer {
+        if helper.isRunning { helper.terminate() }
+    }
+
+    do {
+        let session = try controller.arm(
+            config: config,
+            helperPID: helper.processIdentifier
+        )
+        let deadline = session.deadline.map { ISO8601DateFormatter().string(from: $0) } ?? "none"
+        print(
+            "ARMED mode=\(session.mode.rawValue) trip=\(session.config.tripMode) "
+                + "floor=\(session.config.batteryFloor) deadline=\(deadline)"
+        )
         while true {
+            let lease: SessionLease?
+            do {
+                lease = try store.load()
+            } catch {
+                fputs("error: session lease became unreadable; stopping\n", stderr)
+                try? controller.disarm(reason: .error)
+                exit(1)
+            }
+            guard let lease, controller.owns(lease) else {
+                fputs("error: session ownership changed; stopping\n", stderr)
+                // A missing lease is ours to restore; a foreign lease is not.
+                try? controller.disarm(reason: .watchdog)
+                exit(1)
+            }
             if let reason = controller.tick() {
                 print("AUTO-DISARM reason=\(reason.rawValue)")
                 try controller.disarm(reason: reason)
@@ -240,39 +473,25 @@ case "arm":
     }
 
 case "disarm":
-    let lease: SessionLease?
+    let options = Array(arguments.dropFirst())
+    guard options.allSatisfy({ $0 == "--force" }) else { usage() }
+    let force = options.contains("--force")
     do {
-        lease = try store.load()
-    } catch {
-        fputs("warning: corrupt lease; attempting full cleanup\n", stderr)
-        lease = nil
-    }
-    var failures = 0
-    do {
-        try monitor.setClamshellOverride(false)
-    } catch {
-        failures += 1
-        fputs("warning: clamshell clear failed: \(error.localizedDescription)\n", stderr)
-    }
-    if lease?.mode == .system && lease?.ownsPmset == true {
-        do {
-            try monitor.setSystemSleepDisabled(false)
-            let after = monitor.snapshot()
-            if !after.sleepDisabledKnown || after.sleepDisabled {
-                failures += 1
-                fputs("warning: pmset state is unknown or still on after clear\n", stderr)
-            }
-        } catch {
-            failures += 1
-            fputs("warning: pmset clear failed: \(error.localizedDescription)\n", stderr)
+        let service = ManualDisarmService(store: store, system: monitor)
+        switch try service.run(force: force) {
+        case .noSession:
+            print("no active session")
+        case .disarmed(let forced):
+            print(forced ? "disarmed (forced)" : "disarmed")
+        case .refusedLiveOwner(let pid):
+            fputs(
+                "error: session owned by live process \(pid); use --force to break it\n",
+                stderr
+            )
+            exit(1)
         }
-    }
-    if failures == 0 {
-        try? store.save(nil)
-        print("disarmed")
-    } else {
-        // Keep the lease so the watchdog can retry; do not claim success.
-        fputs("error: one or more restore operations failed; lease retained for recovery\n", stderr)
+    } catch {
+        fputs("error: \(error.localizedDescription); lease retained for recovery\n", stderr)
         exit(1)
     }
 
@@ -313,7 +532,7 @@ case "uninstall-login":
     print("login item removed")
 
 case "help", "--help", "-h":
-    usage()
+    usage(exitCode: 0)
 
 default:
     usage()
