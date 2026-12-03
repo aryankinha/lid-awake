@@ -89,5 +89,5 @@ launchctl bootout "system/$BOOT_LABEL" >/dev/null 2>&1 || true
 launchctl bootstrap system "$BOOT_PLIST"
 
 echo "✅ Optional pmset fallback installed."
-echo "   In LidAwake, choose Mechanism → System-wide (fallback)."
+echo "   In LidAwake, open Advanced Settings → Sleep control → All sleep."
 echo "   Remove it with: sudo $(dirname "$0")/uninstall-pmset-fallback.sh"

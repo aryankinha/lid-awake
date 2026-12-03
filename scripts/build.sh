@@ -48,9 +48,12 @@ cp "$ROOT/Resources/LidAwake.icns" "$CONTENTS/Resources/LidAwake.icns"
 cp "$ROOT/README.md" "$CONTENTS/Resources/README.md" 2>/dev/null || true
 cp "$ROOT/LICENSE" "$CONTENTS/Resources/LICENSE" 2>/dev/null || true
 cp "$ROOT/scripts/uninstall.sh" "$CONTENTS/Resources/uninstall.sh" 2>/dev/null || true
+cp "$ROOT/scripts/lib.sh" "$CONTENTS/Resources/lib.sh" 2>/dev/null || true
 cp "$ROOT/scripts/install-pmset-fallback.sh" "$CONTENTS/Resources/install-pmset-fallback.sh" 2>/dev/null || true
 cp "$ROOT/scripts/uninstall-pmset-fallback.sh" "$CONTENTS/Resources/uninstall-pmset-fallback.sh" 2>/dev/null || true
-chmod +x "$CONTENTS/Resources/uninstall.sh" "$CONTENTS/Resources/install-pmset-fallback.sh" "$CONTENTS/Resources/uninstall-pmset-fallback.sh" 2>/dev/null || true
+chmod +x "$CONTENTS/Resources/uninstall.sh" "$CONTENTS/Resources/lib.sh" \
+  "$CONTENTS/Resources/install-pmset-fallback.sh" \
+  "$CONTENTS/Resources/uninstall-pmset-fallback.sh" 2>/dev/null || true
 
 echo "==> Ad-hoc signing"
 codesign --force --sign - "$CONTENTS/Resources/lidawake-ctl"

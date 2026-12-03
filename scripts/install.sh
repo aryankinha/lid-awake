@@ -7,6 +7,8 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
 DIST="$ROOT/dist/LidAwake.app"
 DEST_DIR="$HOME/Applications"
 DEST="$DEST_DIR/LidAwake.app"
@@ -39,21 +41,17 @@ codesign --verify --strict "$STAGE/LidAwake.app"
 
 echo "==> Quitting the running copy"
 check_idle
-swift -module-cache-path "$ROOT/.build/install-module-cache" -e '
-import AppKit
-let paths = Set(CommandLine.arguments.dropFirst())
-for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.aryankinha.LidAwake") {
-    guard let path = app.bundleURL?.path, paths.contains(path), app.terminate() else { exit(1) }
-    let deadline = Date().addingTimeInterval(8)
-    while !app.isTerminated && Date() < deadline {
-        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-    }
-    guard app.isTerminated else { exit(1) }
-}
-' "$DIST" "$DEST" || {
+quit_failed=0
+for app_path in "$DIST" "$DEST"; do
+  stop_app_at_path "$app_path"
+  if ! wait_for_app_exit "$app_path" 8; then
+    quit_failed=1
+  fi
+done
+if [ "$quit_failed" -ne 0 ]; then
   echo "LidAwake did not quit cleanly. Quit it from the menu bar and try again." >&2
   exit 1
-}
+fi
 check_idle
 
 echo "==> Installing to $DEST"
@@ -77,7 +75,7 @@ echo "==> Verifying the installation"
 cmp "$DIST/Contents/MacOS/LidAwake" "$DEST/Contents/MacOS/LidAwake"
 cmp "$CTL" "$SUPPORT/bin/lidawake-ctl"
 cmp "$ROOT/README.md" "$DEST/Contents/Resources/README.md"
-for attempt in {1..20}; do
+for _ in {1..20}; do
   if ps -axo command | awk -v path="$DEST/Contents/MacOS/LidAwake" '$0 == path { found=1 } END { exit !found }' &&
      "$CTL" status | awk '$1 == "watchdogLoaded:" && $2 == "true" { found=1 } END { exit !found }' &&
      [ -s "$SUPPORT/watchdog-health.json" ]; then

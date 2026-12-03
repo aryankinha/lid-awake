@@ -1,0 +1,37 @@
+# SwiftLint configuration for LidAwake.
+#
+# The project is a small safety-critical macOS utility. Default thresholds that
+# flag long state-machine switches are raised, but the underlying structural
+# warnings (AppModel god object, handler complexity) remain visible and are
+# tracked in audit/findings.jsonl as ARCH-001. CI runs SwiftLint with warnings
+# allowed; errors still fail the build.
+
+excluded:
+  - .build
+  - dist
+  - audit
+
+line_length:
+  warning: 140
+  error: 200
+  ignores_comments: true
+  ignores_urls: true
+
+file_length:
+  warning: 500
+  error: 1200
+
+type_body_length:
+  warning: 350
+  error: 1200
+
+function_body_length:
+  warning: 60
+  error: 130
+
+cyclomatic_complexity:
+  warning: 10
+  error: 30
+
+identifier_name:
+  min_length: 2

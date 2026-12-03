@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The repo copy lives next to lib.sh in scripts/; the bundled copy has lib.sh
+# copied into Contents/Resources/ by build.sh.
+# shellcheck source=scripts/lib.sh
+source "$SCRIPT_DIR/lib.sh"
 APP="$HOME/Applications/LidAwake.app"
 CTL="$APP/Contents/Resources/lidawake-ctl"
 WATCHDOG_PLIST="$HOME/Library/LaunchAgents/com.aryankinha.LidAwake.watchdog.plist"
@@ -19,18 +23,32 @@ fi
 
 echo "LidAwake uninstaller"
 
-# Stop the GUI first. If it is hung, pkill ensures the watchdog is the only
-# remaining safety layer before we remove it.
+# Stop the GUI first. The watchdog remains the safety layer until we have
+# cleared the lease below. Match the exact executable path, not a substring,
+# and give the app a bounded chance to disarm before forcing termination.
 echo "==> Stopping LidAwake"
-osascript -e 'quit app "LidAwake"' >/dev/null 2>&1 || true
-sleep 1
-pkill -f "LidAwake.app/Contents/MacOS/LidAwake" 2>/dev/null || true
+stop_app_at_path "$APP"
+if ! wait_for_app_exit "$APP" 8; then
+  echo "    LidAwake did not exit; terminating it so the watchdog can recover."
+  force_stop_app_at_path "$APP"
+  if ! wait_for_app_exit "$APP" 2; then
+    echo "REFUSING to remove recovery: LidAwake is still running." >&2
+    exit 1
+  fi
+fi
 
 if [ -x "$CTL" ]; then
   echo "==> Clearing owned sleep state"
   if ! "$CTL" disarm; then
     echo "REFUSING to remove recovery: the restore command failed." >&2
     echo "Keep the watchdog/app installed and fix the error first." >&2
+    exit 1
+  fi
+  # Even when the lease vanished (for example after a force-quit and manual
+  # cleanup), make sure the private clamshell bit is not left set. This is
+  # explicit uninstall cleanup, not automatic adoption of external state.
+  if ! "$CTL" clamshell off >/dev/null 2>&1; then
+    echo "REFUSING to remove recovery: the clamshell override could not be cleared." >&2
     exit 1
   fi
   if ! "$CTL" uninstall-watchdog >/dev/null 2>&1; then
@@ -51,9 +69,14 @@ rm -f "$LOGIN_PLIST" "$WATCHDOG_PLIST"
 if [ -f "$SUDOERS" ] || [ -f "$BOOT_PLIST" ] || [ -f "$BOOT_SCRIPT" ]; then
   echo "==> Removing optional system-wide fallback (admin required)"
   sudo launchctl bootout "system/com.aryankinha.LidAwake.bootreset" >/dev/null 2>&1 || true
-  sudo rm -f "$SUDOERS" "$BOOT_PLIST" "$BOOT_SCRIPT"
+  if ! sudo rm -f "$SUDOERS" "$BOOT_PLIST" "$BOOT_SCRIPT"; then
+    echo "REFUSING to claim success: optional fallback files could not be removed." >&2
+    exit 1
+  fi
   sudo visudo -c >/dev/null 2>&1 && echo "    sudoers still parses cleanly"
-  sudo pmset -a disablesleep 0 >/dev/null 2>&1 || true
+  # Do not clear an external SleepDisabled flag here. An owned system session
+  # was already restored by `lidawake-ctl disarm` above; anything still set is
+  # external and is reported below instead of silently changed.
 fi
 
 echo "==> Removing app"

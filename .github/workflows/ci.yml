@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "audit/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Unit tests with coverage
+        run: swift test --enable-code-coverage
+
+      - name: Release build and ad-hoc signature
+        run: ./scripts/build.sh
+
+      - name: Verify plist and signature
+        run: |
+          plutil -lint Resources/Info.plist
+          codesign --verify --strict --verbose=1 dist/LidAwake.app
+
+      # IOKit/pmset integration is intentionally not in CI: hosted runners have
+      # no MacBook lid/battery. Run scripts/test-monitor.sh on real hardware.
+
+  lint:
+    name: Lint and secret scan
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install scanners
+        run: brew install shellcheck swiftlint gitleaks
+
+      - name: Shell syntax and ShellCheck
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          shellcheck -x scripts/*.sh
+
+      - name: SwiftLint
+        run: swiftlint lint --quiet
+
+      - name: Secret scan (full history)
+        run: gitleaks detect --source . --no-banner --redact
+
+  universal:
+    name: Universal build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build arm64 + x86_64
+        run: ./scripts/build.sh --universal
+
+      - name: Verify both architectures
+        run: |
+          lipo -archs dist/LidAwake.app/Contents/MacOS/LidAwake
+          lipo -archs dist/LidAwake.app/Contents/Resources/lidawake-ctl
+          shasum -a 256 dist/LidAwake-universal.zip

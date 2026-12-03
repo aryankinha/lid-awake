@@ -7,6 +7,9 @@ if [ ! -x "$CTL" ]; then
   echo "error: build the app first: $ROOT/scripts/build.sh" >&2
   exit 1
 fi
+# shellcheck source=scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
+require_no_active_session
 
 BEFORE=$(mktemp)
 AFTER=$(mktemp)

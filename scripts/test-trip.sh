@@ -8,6 +8,9 @@ if [ ! -x "$CTL" ]; then
   echo "error: build the app first: $ROOT/scripts/build.sh" >&2
   exit 1
 fi
+# shellcheck source=scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
+require_no_active_session
 
 echo "LidAwake Trip Mode physical test"
 echo "Arming for 3 minutes with Trip Mode ON."
@@ -16,7 +19,7 @@ sleep 1
 open 'lidawake://on?minutes=3&trip=1' >/dev/null 2>&1 || true
 sleep 2
 
-if ! "$CTL" status | grep -q 'lease:.*present'; then
+if ! grep -q 'lease:.*present' <<< "$("$CTL" status)"; then
   echo "Could not arm Trip Mode. Is the app installed and the watchdog running?"
   exit 1
 fi
@@ -24,8 +27,8 @@ fi
 echo "Close the lid for ~5 seconds, then open it again. Waiting up to 30s..."
 for _ in $(seq 1 30); do
   sleep 1
-  if "$CTL" status | grep -q 'lease:.*none'; then
-    if tail -10 "$LOG" 2>/dev/null | grep -q 'DISARM reason=lidOpened'; then
+  if grep -q 'lease:.*none' <<< "$("$CTL" status)"; then
+    if grep -q 'DISARM reason=lidOpened' < <(tail -10 "$LOG" 2>/dev/null); then
       echo "PASS: Trip Mode disarmed when the lid reopened."
       exit 0
     fi

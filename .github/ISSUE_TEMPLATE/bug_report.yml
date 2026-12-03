@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a reproducible LidAwake problem
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Remove anything private from the diagnostics
+        output before posting. Do not use this form for security issues; use
+        GitHub private vulnerability reporting instead.
+  - type: input
+    id: version
+    attributes:
+      label: LidAwake version
+      description: Menu bar panel, Info.plist, or `lidawake-ctl doctor`.
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 27.2.1, MacBook Pro Mac15,3
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Sleep mode
+      options:
+        - Lid close (default)
+        - All sleep (pmset fallback)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, expected result, actual result.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor output
+      description: Run `~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl doctor`.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: |
+        `~/Library/Application Support/LidAwake/lidawake.log` and
+        `watchdog.log` excerpts, if present. Redact paths if needed.
+      render: text
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I am not reporting a security vulnerability here.
+          required: true
+        - label: I checked that no active session was harmed while collecting logs.
+          required: true

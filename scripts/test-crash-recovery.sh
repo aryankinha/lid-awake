@@ -8,6 +8,9 @@ if [ ! -x "$CTL" ]; then
   echo "error: build the app first: $ROOT/scripts/build.sh" >&2
   exit 1
 fi
+# shellcheck source=scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
+require_no_active_session
 
 echo "LidAwake crash-recovery test"
 open 'lidawake://off' >/dev/null 2>&1 || true
@@ -18,7 +21,7 @@ sleep 1
 ARM_PID=$!
 sleep 2
 
-if ! "$CTL" status | grep -q 'lease:.*present'; then
+if ! grep -q 'lease:.*present' <<< "$("$CTL" status)"; then
   echo "RESULT: FAIL (arm did not create a lease)"
   cat /tmp/lidawake-crash-test-arm.log || true
   kill -9 "$ARM_PID" 2>/dev/null || true
@@ -31,7 +34,7 @@ wait "$ARM_PID" 2>/dev/null || true
 echo "  killed owner; waiting up to 25s for watchdog"
 sleep 23
 
-if "$CTL" status | grep -q 'lease:.*none'; then
+if grep -q 'lease:.*none' <<< "$("$CTL" status)"; then
   echo "  lease cleared: YES"
 else
   echo "  lease cleared: NO"
@@ -40,7 +43,7 @@ else
   exit 1
 fi
 
-if tail -20 "$LOG" 2>/dev/null | grep -q 'WATCHDOG cleared'; then
+if grep -q 'WATCHDOG cleared' < <(tail -20 "$LOG" 2>/dev/null); then
   echo "  watchdog recovery logged: YES"
 else
   echo "  watchdog recovery logged: NO"

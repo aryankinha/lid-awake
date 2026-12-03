@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="${LIDAWAKE_APP:-$HOME/Applications/LidAwake.app}"
 CTL="$APP/Contents/Resources/lidawake-ctl"
 SUPPORT="$HOME/Library/Application Support/LidAwake"
@@ -8,11 +9,14 @@ if [ ! -x "$CTL" ]; then
   echo "error: install LidAwake first" >&2
   exit 1
 fi
+# shellcheck source=scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
+require_no_active_session
 
 echo "LidAwake clean-quit test"
 open 'lidawake://on?minutes=5' >/dev/null 2>&1 || true
 sleep 2
-if ! "$CTL" status | grep -q 'lease:.*present'; then
+if ! grep -q 'lease:.*present' <<< "$("$CTL" status)"; then
   echo "RESULT: FAIL (could not arm)"
   exit 1
 fi
@@ -51,7 +55,7 @@ if [ -d "$APP" ]; then
 else
   echo "  app bundle missing: FAIL"; FAIL=$((FAIL + 1))
 fi
-if pmset -g | grep -qi 'SleepDisabled.*1'; then
+if grep -qi 'SleepDisabled.*1' <<< "$(pmset -g)"; then
   echo "  system-wide SleepDisabled still 1: FAIL"; FAIL=$((FAIL + 1))
 else
   echo "  normal sleep restored: YES"

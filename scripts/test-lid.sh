@@ -7,6 +7,9 @@ if [ ! -x "$CTL" ]; then
   echo "error: build the app first: $ROOT/scripts/build.sh" >&2
   exit 1
 fi
+# shellcheck source=scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
+require_no_active_session
 
 echo "LidAwake physical lid test"
 echo "This will arm clamshell-only mode for 3 minutes (Trip Mode off)."
@@ -22,7 +25,7 @@ sleep 1
 open 'lidawake://on?minutes=3&trip=0' >/dev/null 2>&1 || true
 sleep 2
 
-if ! "$CTL" status | grep -q 'lease:.*present'; then
+if ! grep -q 'lease:.*present' <<< "$("$CTL" status)"; then
   echo "Could not arm LidAwake. Is the app installed and the watchdog running?"
   exit 1
 fi

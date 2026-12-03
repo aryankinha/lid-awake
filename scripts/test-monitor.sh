@@ -10,11 +10,14 @@ fi
 
 JSON=$("$CTL" status --json)
 IOPM=$(ioreg -r -n IOPMrootDomain -d 1 2>/dev/null)
-I_SLEEP=$(printf '%s\n' "$IOPM" | grep '"SleepDisabled"' | grep -q 'Yes' && echo true || echo false)
-I_LID=$(printf '%s\n' "$IOPM" | grep '"AppleClamshellState"' | grep -q 'Yes' && echo true || echo false)
+I_SLEEP=false
+grep -q '"SleepDisabled" = Yes' <<< "$IOPM" && I_SLEEP=true
+I_LID=false
+grep -q '"AppleClamshellState" = Yes' <<< "$IOPM" && I_LID=true
 BATT=$(pmset -g batt)
-B_PERCENT=$(printf '%s\n' "$BATT" | sed -n 's/.*[[:space:]]\([0-9][0-9]*\)%.*/\1/p' | head -1)
-B_POWER=$(printf '%s\n' "$BATT" | grep -q "'AC Power'" && echo true || echo false)
+B_PERCENT=$(sed -n 's/.*[[:space:]]\([0-9][0-9]*\)%.*/\1/p' <<< "$BATT" | head -1)
+B_POWER=false
+grep -q "'AC Power'" <<< "$BATT" && B_POWER=true
 
 check() {
   local name="$1" expected="$2" actual="$3"

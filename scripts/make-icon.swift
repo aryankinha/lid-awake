@@ -7,7 +7,7 @@ let icns = outputDirectory.appendingPathComponent("LidAwake.icns")
 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: scratch) }
 
-func makeMaster() -> NSImage {
+func makeSource() -> NSImage {
     let size = NSSize(width: 1024, height: 1024)
     let image = NSImage(size: size)
     image.lockFocus()
@@ -74,16 +74,16 @@ func makeMaster() -> NSImage {
     return image
 }
 
-let master = makeMaster()
-guard let tiff = master.tiffRepresentation,
+let sourceImage = makeSource()
+guard let tiff = sourceImage.tiffRepresentation,
       let bitmap = NSBitmapImageRep(data: tiff),
       let png = bitmap.representation(using: .png, properties: [:]) else {
     fputs("Could not render icon\n", stderr)
     exit(1)
 }
 
-let masterURL = scratch.appendingPathComponent("icon-1024.png")
-try png.write(to: masterURL)
+let sourceURL = scratch.appendingPathComponent("icon-1024.png")
+try png.write(to: sourceURL)
 
 // Each ICNS element has a four-byte type, a big-endian length that includes
 // its eight-byte header, and a PNG payload at the type's native pixel size.
@@ -107,7 +107,7 @@ for (type, pixels) in variants {
     if !FileManager.default.fileExists(atPath: url.path) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sips")
-        process.arguments = ["-z", "\(pixels)", "\(pixels)", masterURL.path, "--out", url.path]
+        process.arguments = ["-z", "\(pixels)", "\(pixels)", sourceURL.path, "--out", url.path]
         process.standardOutput = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
