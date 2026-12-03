@@ -248,26 +248,19 @@ public final class SessionController {
             }
         }
 
-        if !snapshot.batteryInfoKnown {
+        switch SafetyGuards.evaluate(
+            snapshot: snapshot,
+            batteryFloor: session.config.batteryFloor,
+            thermalGuard: session.config.thermalGuard
+        ) {
+        case .ok:
+            break
+        case .batteryUnknown:
             return .error
-        }
-
-        if !snapshot.onAC {
-            guard let percent = snapshot.batteryPercent else {
-                return .error
-            }
-            if !snapshot.charging, percent <= session.config.batteryFloor {
-                return .battery
-            }
-        }
-
-        if session.config.thermalGuard {
-            switch snapshot.thermalState {
-            case .serious, .critical:
-                return .thermal
-            default:
-                break
-            }
+        case .batteryFloor:
+            return .battery
+        case .thermal:
+            return .thermal
         }
 
         if session.config.tripMode && snapshot.lidStateKnown {

@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var watchdogHealthy = false
     @Published private(set) var watchdogLoaded = false
+    @Published private(set) var isPopoverVisible = false
     @Published private(set) var externalSession = false
     @Published private(set) var launchAtLogin = false
     @Published private(set) var isBusy = false
@@ -172,12 +173,18 @@ final class AppModel: ObservableObject {
         uiTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        if let uiTimer { RunLoop.main.add(uiTimer, forMode: .common) }
+        if let uiTimer {
+            uiTimer.tolerance = 0.1
+            RunLoop.main.add(uiTimer, forMode: .common)
+        }
 
         leaseTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.renew() }
         }
-        if let leaseTimer { RunLoop.main.add(leaseTimer, forMode: .common) }
+        if let leaseTimer {
+            leaseTimer.tolerance = 0.5
+            RunLoop.main.add(leaseTimer, forMode: .common)
+        }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
@@ -208,6 +215,10 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    func setPopoverVisible(_ visible: Bool) {
+        if isPopoverVisible != visible { isPopoverVisible = visible }
     }
 
     func setActive(_ active: Bool) {
@@ -307,6 +318,9 @@ final class AppModel: ObservableObject {
             notifications.notify(title: "LidAwake is OFF", body: reason.displayName)
         } catch {
             if (error as? LidAwakeError) == .foreignSession {
+                // We abandoned the local session; do not leave our own idle
+                // sleep assertion running for a session we no longer own.
+                caffeinate.stop()
                 errorMessage = "Another LidAwake session owns the sleep state."
             } else {
                 // The session is still active; keep the idle-sleep helper

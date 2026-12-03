@@ -253,10 +253,19 @@ struct MenuBarView: View {
 
     private func statusMetrics(_ state: WakeControlState) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            if model.isPopoverVisible {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    SessionMetric(
+                        title: state == .on ? "Time left" : "Session",
+                        value: state.sessionValue(remaining: model.timeRemainingText(at: context.date))
+                    )
+                }
+            } else {
+                // Do not drive a 1 Hz SwiftUI layout pass while the popover is
+                // closed; the value is only visible after reopening.
                 SessionMetric(
                     title: state == .on ? "Time left" : "Session",
-                    value: state.sessionValue(remaining: model.timeRemainingText(at: context.date))
+                    value: state.sessionValue(remaining: model.timeRemainingText())
                 )
             }
             metricDivider

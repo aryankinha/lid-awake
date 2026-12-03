@@ -148,23 +148,22 @@ public final class WatchdogRunner {
         }
 
         let snapshot = system.snapshot()
-        if !snapshot.batteryInfoKnown || (!snapshot.onAC && snapshot.batteryPercent == nil) {
-            return clear(lease: lease, reason: "battery state is unknown")
-        }
         if let deadline = lease.deadline, current >= deadline {
             return clear(lease: lease, reason: "stored deadline expired")
         }
-        if !snapshot.onAC, !snapshot.charging,
-           let percent = snapshot.batteryPercent, percent <= lease.batteryFloor {
+        switch SafetyGuards.evaluate(
+            snapshot: snapshot,
+            batteryFloor: lease.batteryFloor,
+            thermalGuard: lease.thermalGuard
+        ) {
+        case .ok:
+            break
+        case .batteryUnknown:
+            return clear(lease: lease, reason: "battery state is unknown")
+        case .batteryFloor:
             return clear(lease: lease, reason: "stored battery floor reached")
-        }
-        if lease.thermalGuard {
-            switch snapshot.thermalState {
-            case .serious, .critical:
-                return clear(lease: lease, reason: "thermal protection triggered")
-            default:
-                break
-            }
+        case .thermal:
+            return clear(lease: lease, reason: "thermal protection triggered")
         }
 
         return .healthy

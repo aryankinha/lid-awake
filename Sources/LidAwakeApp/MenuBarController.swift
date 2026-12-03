@@ -92,6 +92,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             // key popover still renders correctly.
             popover.contentViewController?.view.window?.makeKey()
             button.highlight(true)
+            model.setPopoverVisible(true)
             monitorDismissal()
         }
     }
@@ -122,6 +123,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         }
         previousFrontmostApp = nil
         dismissedByOtherApp = false
+        model.setPopoverVisible(false)
     }
 
     private func monitorDismissal() {

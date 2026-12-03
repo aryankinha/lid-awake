@@ -8,6 +8,14 @@ final class FakeSystem: SystemControlling {
     var pmsetCalls: [Bool] = []
     var clamshellError: Error?
     var pmsetError: Error?
+    var clamshellFailOnEnable = false
+    var clamshellFailOnDisable = false
+    var pmsetFailOnEnable = false
+    var pmsetFailOnDisable = false
+    var pmsetWriteIgnored = false
+    var pmsetThrowAfterEnable = false
+    var onSetClamshell: ((Bool) -> Void)?
+    var onSetPmset: ((Bool) -> Void)?
 
     init(state: SystemSnapshot = SystemSnapshot()) {
         self.state = state
@@ -17,13 +25,32 @@ final class FakeSystem: SystemControlling {
 
     func setClamshellOverride(_ enabled: Bool) throws {
         if let clamshellError { throw clamshellError }
+        if enabled, clamshellFailOnEnable {
+            throw LidAwakeError.clamshellSelectorFailed(-10)
+        }
+        if !enabled, clamshellFailOnDisable {
+            throw LidAwakeError.clamshellSelectorFailed(-11)
+        }
+        onSetClamshell?(enabled)
         clamshellCalls.append(enabled)
     }
 
     func setSystemSleepDisabled(_ enabled: Bool) throws {
         if let pmsetError { throw pmsetError }
+        if enabled, pmsetFailOnEnable {
+            throw LidAwakeError.pmsetFailed(-10, "enable failed")
+        }
+        if !enabled, pmsetFailOnDisable {
+            throw LidAwakeError.pmsetFailed(-11, "disable failed")
+        }
+        onSetPmset?(enabled)
         pmsetCalls.append(enabled)
-        state.sleepDisabled = enabled
+        if !pmsetWriteIgnored {
+            state.sleepDisabled = enabled
+        }
+        if enabled, pmsetThrowAfterEnable {
+            throw LidAwakeError.pmsetFailed(-12, "enable threw after write")
+        }
     }
 }
 
@@ -90,6 +117,73 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(store.lease?.bootID, "boot-1")
         XCTAssertEqual(session.deadline, now.addingTimeInterval(3600))
         XCTAssertTrue(controller.active != nil)
+    }
+
+    func testArmWritesLeaseBeforeSettingClamshellFlag() throws {
+        let system = FakeSystem()
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+        system.onSetClamshell = { enabled in
+            if enabled {
+                XCTAssertNotNil(store.lease, "lease must exist before the kernel bit is set")
+            }
+        }
+
+        try controller.arm(config: SessionConfig(mode: .clamshell, duration: 60))
+        XCTAssertTrue(store.clamshellOwned)
+    }
+
+    func testArmWritesLeaseBeforeSettingPmsetFlag() throws {
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+        system.onSetPmset = { enabled in
+            if enabled {
+                XCTAssertNotNil(store.lease, "lease must exist before pmset is set")
+            }
+        }
+
+        try controller.arm(config: SessionConfig(mode: .system, duration: 60))
+        XCTAssertTrue(store.pmsetOwned)
+    }
+
+    func testSystemArmThrowsWhenFlagStaysOff() {
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
+        system.pmsetWriteIgnored = true
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+
+        XCTAssertThrowsError(try controller.arm(config: SessionConfig(mode: .system)))
+        XCTAssertNil(controller.active)
+        XCTAssertNil(store.lease)
+        XCTAssertFalse(store.pmsetOwned)
+        XCTAssertEqual(system.pmsetCalls, [true, false])
+    }
+
+    func testSystemArmRollbackFailureKeepsStoppingLease() {
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: false))
+        system.pmsetThrowAfterEnable = true
+        system.pmsetFailOnDisable = true
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+
+        XCTAssertThrowsError(try controller.arm(config: SessionConfig(mode: .system)))
+        XCTAssertNil(controller.active)
+        XCTAssertTrue(store.lease?.stopping ?? false)
+        XCTAssertTrue(store.pmsetOwned)
+    }
+
+    func testClamshellArmFailureClearsLeaseAndMarkerWhenRollbackSucceeds() {
+        let system = FakeSystem()
+        system.clamshellFailOnEnable = true
+        let store = MemoryLeaseStore()
+        let controller = makeController(system: system, leaseStore: store)
+
+        XCTAssertThrowsError(try controller.arm(config: SessionConfig(mode: .clamshell)))
+        XCTAssertNil(controller.active)
+        XCTAssertNil(store.lease)
+        XCTAssertFalse(store.clamshellOwned)
+        XCTAssertEqual(system.clamshellCalls, [false])
     }
 
     func testArmSystemModeVerifiesFlag() throws {
