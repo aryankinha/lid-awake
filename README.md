@@ -119,13 +119,16 @@ CTL=~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl
 | `probe [--json]` | Set/clear the override and print the observed transition. |
 | `arm [options]` | Start a session and hold it until it auto-ends. Starts the same revocable `caffeinate` helper as the app. |
 | `disarm [--force]` | Clear the session. Refuses a live session owned by another process; `--force` breaks it. |
+| `recover` | Run one watchdog recovery pass; clears only marker-proven LidAwake state. |
 | `watchdog` | Run the watchdog loop (normally launched by launchd). |
 | `install-watchdog` / `uninstall-watchdog` | Manage the user LaunchAgent. |
 | `install-login <app>` / `uninstall-login` | Manage the Open at Login item. |
+| `version` / `--version` | Print `lidawake-ctl` version. |
+| `help` | Print usage; exits 0. |
 
-`arm` options: `--minutes N` (0 means the 8-hour cap), `--mode
-clamshell|system`, `--trip` / `--no-trip`, `--battery-floor N` (10–50),
-`--no-thermal`.
+`arm` options: `--minutes N` (0 means the 8-hour cap; values above 480 print a
+warning and are capped), `--mode clamshell|system`, `--trip` / `--no-trip`,
+`--battery-floor N` (10–50), `--no-thermal`.
 
 ## URL automation
 

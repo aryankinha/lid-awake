@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "project": "LidAwake",
+  "scale": "0-10, 10 = nothing left to improve; 7+ requires evidence",
+  "dimensions": [
+    "correctness",
+    "security",
+    "test_coverage_quality",
+    "architecture",
+    "code_quality",
+    "performance_efficiency",
+    "documentation",
+    "ux_dx",
+    "reliability_error_handling",
+    "maintainability",
+    "ci_cd_release",
+    "dependency_health"
+  ],
+  "rounds": {
+    "1": {
+      "label": "Independent specialist baseline (pre-fix)",
+      "scores": {
+        "correctness": 4.0,
+        "security": 5.0,
+        "test_coverage_quality": 3.5,
+        "architecture": 4.5,
+        "code_quality": 5.0,
+        "performance_efficiency": 4.5,
+        "documentation": 4.5,
+        "ux_dx": 5.0,
+        "reliability_error_handling": 4.5,
+        "maintainability": 4.5,
+        "ci_cd_release": 3.0,
+        "dependency_health": 7.0
+      },
+      "ranges": {
+        "correctness": [
+          3,
+          6
+        ],
+        "security": [
+          4,
+          9
+        ],
+        "test_coverage_quality": [
+          3,
+          5
+        ],
+        "architecture": [
+          4,
+          5
+        ],
+        "code_quality": [
+          5,
+          6
+        ],
+        "performance_efficiency": [
+          4,
+          5
+        ],
+        "documentation": [
+          3,
+          6
+        ],
+        "ux_dx": [
+          4,
+          6
+        ],
+        "reliability_error_handling": [
+          4,
+          6
+        ],
+        "maintainability": [
+          4,
+          5
+        ],
+        "ci_cd_release": [
+          1,
+          5
+        ],
+        "dependency_health": [
+          5.5,
+          9
+        ]
+      },
+      "evidence": [
+        "audit/reports/architect.md",
+        "audit/reports/code-quality.md",
+        "audit/reports/security.md",
+        "audit/reports/dependencies.md",
+        "audit/reports/test-engineer.md",
+        "audit/reports/qa.md",
+        "audit/reports/performance.md",
+        "audit/reports/documentation.md",
+        "audit/reports/devops.md",
+        "audit/reports/red-team.md"
+      ],
+      "disagreements": [
+        "security 4-9 and dependency health 5.5-9: different lenses (URL/signing vs zero third-party deps)",
+        "documentation 3-6 and CI/CD 1-5: docs/DevOps saw stale claims and missing automation; architecture saw strong rationale",
+        "test coverage 3-5: suite health was 8/10 but AppModel/installer coverage was 0%"
+      ]
+    },
+    "2": {
+      "label": "Post-fix re-review (HEAD b31efcf + audit/docs)",
+      "scores": {
+        "correctness": 7.5,
+        "security": 7.0,
+        "test_coverage_quality": 6.5,
+        "architecture": 6.0,
+        "code_quality": 6.5,
+        "performance_efficiency": 6.0,
+        "documentation": 7.5,
+        "ux_dx": 6.5,
+        "reliability_error_handling": 7.5,
+        "maintainability": 6.0,
+        "ci_cd_release": 8.0,
+        "dependency_health": 6.5
+      },
+      "ranges": {
+        "correctness": [
+          7,
+          7.5
+        ],
+        "security": [
+          7,
+          7
+        ],
+        "test_coverage_quality": [
+          6.5,
+          6.5
+        ],
+        "architecture": [
+          6,
+          6
+        ],
+        "code_quality": [
+          6.5,
+          6.5
+        ],
+        "performance_efficiency": [
+          6,
+          6
+        ],
+        "documentation": [
+          7,
+          7.5
+        ],
+        "ux_dx": [
+          6.5,
+          6.5
+        ],
+        "reliability_error_handling": [
+          7,
+          7.5
+        ],
+        "maintainability": [
+          6,
+          6
+        ],
+        "ci_cd_release": [
+          8,
+          8
+        ],
+        "dependency_health": [
+          6.3,
+          7
+        ]
+      },
+      "evidence": [
+        "168 tests pass (157 core + 11 app)",
+        "core logic excluding hardware/UI adapters ~92.6% line coverage",
+        "all linked core 73.38% line coverage",
+        "zero open critical/high findings (see audit/findings.jsonl)",
+        "CI + gated release workflow with pinned actions",
+        "README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC added",
+        "final dist 1.1.0 built and signed; reinstall pending because a user session is active",
+        "round-2 reviews available: devops-round2, dependencies-round2, red-team-round2; other round-2 agents hit provider usage limits, so their scores are reconciled from round-1 evidence + verified fixes"
+      ],
+      "disagreements": [
+        "architecture stays below 7 because AppModel is still a 1,000-line orchestration object",
+        "dependency health stays 7 because ad-hoc signing/notarization is unchanged",
+        "test coverage is 7 because UI/AppModel/installer adapters remain untested"
+      ]
+    }
+  }
+}

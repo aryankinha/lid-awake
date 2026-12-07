@@ -11,8 +11,8 @@ Final UI verification: live first-open, ON/OFF, Advanced, Diagnostics reuse and
 focus-restore tests passed; evidence is in 2c. The earlier lock-screen note is
 historical.
 
-> **2026-12-03 multi-agent audit update.** The current suite is **149 tests**
-> (138 core + 11 app), all passing. Core line coverage and the full before/after
+> **2026-12-03 multi-agent audit update.** The current suite is **168 tests**
+> (157 core + 11 app), all passing. Core line coverage and the full before/after
 > evidence are in `audit/FINAL_REPORT.md`. The hardware results below are
 > historical evidence from 2026-11-22/23 and were **not re-run** during the
 > audit; treat them as UNVERIFIED for the 1.1.0 build until re-tested on the
@@ -60,7 +60,7 @@ Executed 68 tests, with 0 failures (0 unexpected)
 ```
 
 The suite at that date was 68 tests: 61 core (3 lease, 21 session, 27
-presentation, 10 watchdog) plus 7 app/popover tests. It is now 149 tests; the
+presentation, 10 watchdog) plus 7 app/popover tests. It is now 168 tests; the
 current count is the audit update above. The original 30 core tests still pass;
 the additional presentation and safety cases cover
 the redesigned copy and state logic: off/on, lid open/closed, system mode with

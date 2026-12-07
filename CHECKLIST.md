@@ -40,7 +40,7 @@ hardware, [ ] not done.
 - [x] NSStatusItem button observes a separate icon model; template laptop glyph, state-only updates
 - [x] Separate AppKit diagnostics window; reuses/deminiaturizes an existing window; async clear/repair/Open-at-Login actions
 - [x] Live dark popover captures (collapsed/active/Advanced) in `docs/`
-- [x] 149 unit tests pass (138 core + 11 app) as of the 2026-12-03 audit
+- [x] 168 unit tests pass (157 core + 11 app) as of the 2026-12-03 audit
 - [x] Pre-click first-open sampler, ON/OFF, Advanced and top-edge frame capture; no session left behind
 - [x] Prior polish pass: 8.3/10 (icon 8, clean quit 8.5, UI 8.5)
 - [~] Redesign critic score: 7.0 first pass; fixes applied, re-review in progress
