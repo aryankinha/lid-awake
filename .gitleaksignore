@@ -1,0 +1,7 @@
+# Gitleaks false-positive allowlist.
+#
+# audit/reports/devops.md in commit 6c04da3 listed placeholder environment
+# variable NAMES for Developer ID/notarization credentials. No credential value
+# was present, and the paragraph was rewritten in the following commit. The
+# finding is allowlisted by exact fingerprint, not by file or rule.
+6c04da322ad2d6ed9e710f77345e0c668feab728:audit/reports/devops.md:generic-api-key:80
