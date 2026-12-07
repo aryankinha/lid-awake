@@ -60,6 +60,8 @@ a perfect score is made.
 - `audit/rounds/round-1.md` — 10 specialist reports, 147 merged findings,
   cross-examination, first fix batch.
 - `audit/rounds/round-2.md` — re-review, fixed/open reconciliation, score deltas.
+- `audit/rounds/round-3.md` — stabilisation after round-2 findings; final state
+  and exit-criteria audit.
 - `audit/BOARD.md` — 85+ messages including disputes and corrections.
 
 ## Findings
@@ -182,6 +184,8 @@ touches sleep state and the instructions require sandbox/mock testing. The
 app was built, signed and installed at 1.1.0; the final dist build is built and
 verified, but reinstall is pending because a user session became active. Do not
 disturb it. `./scripts/test-monitor.sh` (read-only) passed before and after.
+Final dist: 1.1.0, `x86_64 arm64`, executable SHA-256
+`99207851bfa95273b5d85949849c771a1c3dbc94c4d2d5cb24a410d2bf675b8c`.
 
 ## Security report
 
