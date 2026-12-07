@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Optional fallback: lets LidAwake toggle the system-wide SleepDisabled flag
 # with a two-command passwordless sudoers rule. Requires administrator access.

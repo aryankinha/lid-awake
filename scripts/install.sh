@@ -13,6 +13,7 @@ DIST="$ROOT/dist/LidAwake.app"
 DEST_DIR="$HOME/Applications"
 DEST="$DEST_DIR/LidAwake.app"
 SUPPORT="$HOME/Library/Application Support/LidAwake"
+BACKUP_DIR="$HOME/Library/Application Support/LidAwakeRollback"
 CTL="$DEST/Contents/Resources/lidawake-ctl"
 
 check_idle() {
@@ -33,7 +34,7 @@ check_idle
 "$ROOT/scripts/build.sh" "$@"
 
 echo "==> Preparing the signed app"
-mkdir -p "$DEST_DIR" "$ROOT/build"
+mkdir -p "$DEST_DIR" "$BACKUP_DIR"
 STAGE="$(mktemp -d "$DEST_DIR/.lidawake-update.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 ditto "$DIST" "$STAGE/LidAwake.app"
@@ -57,33 +58,59 @@ check_idle
 echo "==> Installing to $DEST"
 BACKUP=""
 if [ -e "$DEST" ]; then
-  BACKUP="$(mktemp -d "$ROOT/build/installed-backup.XXXXXX")/LidAwake.app"
+  BACKUP="$BACKUP_DIR/LidAwake.app"
+  rm -rf "$BACKUP"
   mv "$DEST" "$BACKUP"
   printf 'Previous app saved at %s\n' "$BACKUP"
 fi
-if ! mv "$STAGE/LidAwake.app" "$DEST"; then
-  if [ -n "$BACKUP" ]; then mv "$BACKUP" "$DEST"; fi
+
+rollback_install() {
+  echo "==> Install failed; restoring the previous app" >&2
+  stop_app_at_path "$DEST"
+  wait_for_app_exit "$DEST" 3 || true
+  rm -rf "$DEST"
+  if [ -n "$BACKUP" ] && [ -d "$BACKUP" ]; then
+    mv "$BACKUP" "$DEST"
+    "$DEST/Contents/Resources/lidawake-ctl" install-watchdog >/dev/null 2>&1 || true
+    open "$DEST" >/dev/null 2>&1 || true
+    echo "Restored $DEST" >&2
+  fi
   exit 1
+}
+
+if ! mv "$STAGE/LidAwake.app" "$DEST"; then
+  rollback_install
 fi
 
 echo "==> Starting LidAwake and its safety helper"
-codesign --verify --strict "$DEST"
-"$CTL" install-watchdog
-open "$DEST"
+if ! codesign --verify --strict "$DEST"; then
+  rollback_install
+fi
+if ! "$CTL" install-watchdog; then
+  rollback_install
+fi
+if ! open "$DEST"; then
+  rollback_install
+fi
 
 echo "==> Verifying the installation"
-cmp "$DIST/Contents/MacOS/LidAwake" "$DEST/Contents/MacOS/LidAwake"
-cmp "$CTL" "$SUPPORT/bin/lidawake-ctl"
-cmp "$ROOT/README.md" "$DEST/Contents/Resources/README.md"
-for _ in {1..20}; do
-  if ps -axo command | awk -v path="$DEST/Contents/MacOS/LidAwake" '$0 == path { found=1 } END { exit !found }' &&
-     "$CTL" status | awk '$1 == "watchdogLoaded:" && $2 == "true" { found=1 } END { exit !found }' &&
-     [ -s "$SUPPORT/watchdog-health.json" ]; then
-    echo "LidAwake is installed and running from $DEST"
-    exit 0
-  fi
-  sleep 0.5
-done
+INSTALL_OK=1
+cmp "$DIST/Contents/MacOS/LidAwake" "$DEST/Contents/MacOS/LidAwake" || INSTALL_OK=0
+cmp "$CTL" "$SUPPORT/bin/lidawake-ctl" || INSTALL_OK=0
+cmp "$ROOT/README.md" "$DEST/Contents/Resources/README.md" || INSTALL_OK=0
+if [ "$INSTALL_OK" -eq 1 ]; then
+  for _ in {1..20}; do
+    if ps -axo command | awk -v path="$DEST/Contents/MacOS/LidAwake" '$0 == path { found=1 } END { exit !found }' &&
+       "$CTL" status | awk '$1 == "watchdogLoaded:" && $2 == "true" { found=1 } END { exit !found }' &&
+       [ -s "$SUPPORT/watchdog-health.json" ]; then
+      echo "LidAwake is installed and running from $DEST"
+      exit 0
+    fi
+    sleep 0.5
+  done
+  INSTALL_OK=0
+fi
 
-echo "LidAwake or its safety helper did not start. The previous app is available at the backup path printed above." >&2
-exit 1
+if [ "$INSTALL_OK" -ne 1 ]; then
+  rollback_install
+fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run with sudo: sudo $0" >&2
@@ -22,7 +22,10 @@ if [ -f "$SUDOERS" ]; then
 fi
 
 echo "Restoring normal sleep"
-pmset -a disablesleep 0
+if ! pmset -a disablesleep 0; then
+  echo "warning: pmset could not restore normal sleep" >&2
+  exit 1
+fi
 pmset -g | grep -i SleepDisabled || echo "SleepDisabled is not set (normal sleep)."
 
 echo "✅ Optional pmset fallback removed."

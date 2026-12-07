@@ -44,11 +44,11 @@ if [ -x "$CTL" ]; then
     echo "Keep the watchdog/app installed and fix the error first." >&2
     exit 1
   fi
-  # Even when the lease vanished (for example after a force-quit and manual
-  # cleanup), make sure the private clamshell bit is not left set. This is
-  # explicit uninstall cleanup, not automatic adoption of external state.
-  if ! "$CTL" clamshell off >/dev/null 2>&1; then
-    echo "REFUSING to remove recovery: the clamshell override could not be cleared." >&2
+  # Recover only state proven by a LidAwake ownership marker. This clears an
+  # orphaned clamshell override or a system-mode pmset flag without touching an
+  # external clamshell override that has no marker.
+  if ! "$CTL" recover >/dev/null 2>&1; then
+    echo "REFUSING to remove recovery: an orphaned sleep override could not be cleared." >&2
     exit 1
   fi
   if ! "$CTL" uninstall-watchdog >/dev/null 2>&1; then
@@ -80,13 +80,20 @@ if [ -f "$SUDOERS" ] || [ -f "$BOOT_PLIST" ] || [ -f "$BOOT_SCRIPT" ]; then
 fi
 
 echo "==> Removing app"
-rm -rf "$APP"
+if ! rm -rf "$APP"; then
+  echo "error: could not remove $APP" >&2
+  exit 1
+fi
 if [ -d "/Applications/LidAwake.app" ]; then
   echo "    /Applications/LidAwake.app exists; remove it manually or with sudo."
 fi
 
 echo "==> Removing local support files and preferences"
-rm -rf "$SUPPORT"
+if ! rm -rf "$SUPPORT"; then
+  echo "error: could not remove $SUPPORT" >&2
+  exit 1
+fi
+rm -rf "$HOME/Library/Application Support/LidAwakeRollback"
 rm -rf "$HOME/Library/Caches/com.aryankinha.LidAwake"
 rm -rf "$HOME/Library/Saved Application State/com.aryankinha.LidAwake.savedState"
 defaults delete com.aryankinha.LidAwake >/dev/null 2>&1 || true

@@ -38,9 +38,13 @@ jobs:
       - name: Release build and ad-hoc signature
         run: ./scripts/build.sh
 
-      - name: Verify plist and signature
+      - name: Verify plist, bundled resources and signature
         run: |
           plutil -lint Resources/Info.plist
+          test -f dist/LidAwake.app/Contents/Resources/LICENSE
+          test -f dist/LidAwake.app/Contents/Resources/lib.sh
+          test -x dist/LidAwake.app/Contents/Resources/uninstall.sh
+          test -x dist/LidAwake.app/Contents/Resources/lidawake-ctl
           codesign --verify --strict --verbose=1 dist/LidAwake.app
 
       # IOKit/pmset integration is intentionally not in CI: hosted runners have
