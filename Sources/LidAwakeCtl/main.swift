@@ -101,7 +101,7 @@ private func printStatus() {
 }
 
 private func usage(exitCode: Int32 = 64) -> Never {
-    print("""
+    let text = """
     usage: lidawake-ctl <command>
 
       status [--json]        Read live sleep/lid/battery/thermal state
@@ -111,6 +111,7 @@ private func usage(exitCode: Int32 = 64) -> Never {
       arm [options]          Start a session and hold it until it auto-ends
       disarm [--force]       Clear the current session/override
                              --force breaks a live session owned elsewhere
+      recover                Run one watchdog recovery pass (safe, read-back verified)
       watchdog               Run the safety watchdog loop
       install-watchdog       Install the user LaunchAgent from this executable
       uninstall-watchdog     Remove the user LaunchAgent and copied helper
@@ -125,7 +126,12 @@ private func usage(exitCode: Int32 = 64) -> Never {
       --trip / --no-trip     Trip Mode (default on)
       --battery-floor N      Battery floor (default 20)
       --no-thermal           Disable the thermal guard
-    """)
+    """
+    if exitCode == 0 {
+        print(text)
+    } else {
+        fputs(text + "\n", stderr)
+    }
     exit(exitCode)
 }
 
@@ -172,9 +178,11 @@ case "status":
     }
 
 case "--version", "version":
+    guard arguments.count == 1 else { usage() }
     printVersion()
 
 case "doctor":
+    guard arguments.count == 1 else { usage() }
     let snapshot = monitor.snapshot()
     let installer = WatchdogInstaller(store: store)
     var failures = 0
@@ -221,8 +229,12 @@ case "doctor":
             fail("health file kind is \(health.kind), expected watchdog")
         } else if health.bootID != SystemInfo.bootID {
             fail("health file is from a previous boot")
-        } else if Date().timeIntervalSince(health.updatedAt) > 15 {
-            fail("watchdog heartbeat is stale")
+        } else if !HealthFreshness.isFresh(
+            now: Date(),
+            updatedAt: health.updatedAt,
+            maxAge: 15
+        ) {
+            fail("watchdog heartbeat is stale or future-dated")
         } else {
             pass("watchdog heartbeat is fresh (pid \(health.pid))")
         }
@@ -358,6 +370,9 @@ case "arm":
             index += 1
             guard index < arguments.count, let value = Double(arguments[index]),
                   value.isFinite, value >= 0 else { usage() }
+            if value > 480 {
+                fputs("warning: --minutes is capped at 480 (8 hours)\n", stderr)
+            }
             minutes = min(value, 480)
         case "--mode":
             index += 1
@@ -492,6 +507,20 @@ case "disarm":
         }
     } catch {
         fputs("error: \(error.localizedDescription); lease retained for recovery\n", stderr)
+        exit(1)
+    }
+
+case "recover":
+    let runner = WatchdogRunner(leaseStore: store, system: monitor)
+    switch runner.runOnce() {
+    case .healthy:
+        print("nothing to recover")
+    case .recovered(let reason):
+        print("recovered: \(reason)")
+    case .externalStateRetained(let reason):
+        print("recovered with external state retained: \(reason)")
+    case .clearFailed(let reason):
+        fputs("error: recovery failed: \(reason)\n", stderr)
         exit(1)
     }
 

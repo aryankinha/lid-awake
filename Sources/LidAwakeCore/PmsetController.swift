@@ -75,6 +75,20 @@ public final class PmsetController {
             return ProcessResult(status: -1, stderr: error.localizedDescription)
         }
 
+        // Safety calls must not block the UI forever if sudo/pmset wedges.
+        // The command is normally sub-second; this is a last-resort bound.
+        let deadline = Date().addingTimeInterval(5)
+        while process.isRunning, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning {
+            process.terminate()
+            Thread.sleep(forTimeInterval: 0.1)
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+        }
+
         let errData = stderr.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 

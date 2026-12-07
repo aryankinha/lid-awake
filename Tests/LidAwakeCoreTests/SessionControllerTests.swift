@@ -703,9 +703,28 @@ final class WatchdogRunnerTests: XCTestCase {
             processAlive: { _ in true }
         )
 
-        XCTAssertEqual(runner.runOnce(), .recovered(reason: "orphaned clamshell marker"))
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "orphaned ownership marker"))
         XCTAssertEqual(system.clamshellCalls, [false])
         XCTAssertFalse(store.clamshellOwned)
+    }
+
+    func testNoLeaseWithPmsetMarkerClearsOrphanedFlag() {
+        let store = MemoryLeaseStore()
+        store.pmsetOwned = true
+        let system = FakeSystem(state: SystemSnapshot(sleepDisabled: true))
+        let runner = WatchdogRunner(
+            leaseStore: store,
+            system: system,
+            now: { self.now },
+            bootID: "boot-1",
+            processAlive: { _ in true },
+            pmsetGrantInstalled: { true }
+        )
+
+        XCTAssertEqual(runner.runOnce(), .recovered(reason: "orphaned ownership marker"))
+        XCTAssertEqual(system.pmsetCalls, [false])
+        XCTAssertFalse(store.pmsetOwned)
+        XCTAssertTrue(system.clamshellCalls.isEmpty)
     }
 
     func testNoLeaseNeverClearsExternalState() {
@@ -750,7 +769,10 @@ final class WatchdogRunnerTests: XCTestCase {
             processAlive: { _ in true }
         )
 
-        XCTAssertEqual(runner.runOnce(), .recovered(reason: "corrupt lease"))
+        XCTAssertEqual(
+            runner.runOnce(),
+            .externalStateRetained(reason: "corrupt lease; external SleepDisabled retained")
+        )
         XCTAssertEqual(system.clamshellCalls, [false])
         XCTAssertTrue(system.pmsetCalls.isEmpty)
     }

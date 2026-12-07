@@ -495,8 +495,11 @@ final class AppModel: ObservableObject {
                 activeSession = nil
                 lastEvent = nil
             } catch {
-                // Leave the helper running: the session is still active and
-                // quit was cancelled.
+                if (error as? LidAwakeError) == .foreignSession {
+                    caffeinate.stop()
+                }
+                // Leave the helper running for a real restore failure: the
+                // session is still active and quit was cancelled.
                 errorMessage = "Couldn't restore normal sleep; quit cancelled. The safety check will retry."
                 return false
             }
@@ -510,10 +513,19 @@ final class AppModel: ObservableObject {
             }
             if let lease {
                 // Never clear a lease we do not own here, even if the owner is
-                // dead or stopping. The watchdog needs that record to restore
-                // sleep; deleting it on quit could leave an anonymous flag.
+                // dead or stopping. Try one recovery pass first; if the lease
+                // remains, the watchdog needs it and quit is cancelled.
                 _ = lease
-                errorMessage = "The safety check is still restoring normal sleep. Try quitting again in a moment."
+                _ = WatchdogRunner(leaseStore: store, system: monitor).runOnce()
+                if (try? store.load()) != nil {
+                    errorMessage = "The safety check is still restoring normal sleep. Try quitting again in a moment."
+                    return false
+                }
+            }
+            if store.hasClamshellOwnedMarker() || store.hasPmsetOwnedMarker() {
+                // The ownership record vanished but a mechanism was armed.
+                // Let the watchdog finish recovery before removing files.
+                errorMessage = "The safety check is still clearing an orphaned sleep override. Try again in a moment."
                 return false
             }
         }
@@ -947,6 +959,11 @@ final class AppModel: ObservableObject {
         switch action {
         case .recovered(let reason):
             notifications.notify(title: "Recovered a stale session", body: reason)
+        case .externalStateRetained(let reason):
+            notifications.notify(
+                title: "Stale session cleared",
+                body: "\(reason). Sleep was not changed outside LidAwake."
+            )
         case .clearFailed(let reason):
             errorMessage = "Could not clear a stale session: \(reason). Check the watchdog and permissions."
         case .healthy:

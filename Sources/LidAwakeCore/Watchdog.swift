@@ -3,6 +3,7 @@ import Darwin
 
 public enum WatchdogAction: Equatable, Sendable {
     case recovered(reason: String)
+    case externalStateRetained(reason: String)
     case clearFailed(reason: String)
     case healthy
 }
@@ -104,6 +105,10 @@ public final class WatchdogRunner {
                     leaseStore.appendLog(
                         "WATCHDOG corrupt lease: left external SleepDisabled flag alone"
                     )
+                    try leaseStore.save(nil)
+                    return .externalStateRetained(
+                        reason: "corrupt lease; external SleepDisabled retained"
+                    )
                 }
                 try leaseStore.save(nil)
                 leaseStore.appendLog("WATCHDOG cleared corrupt lease: \(error.localizedDescription)")
@@ -115,20 +120,50 @@ public final class WatchdogRunner {
         }
 
         guard let lease else {
-            // No lease normally means no LidAwake-owned state. The marker is
-            // the exception: a session was armed and its lease vanished before
-            // the clamshell bit was cleared.
-            guard leaseStore.hasClamshellOwnedMarker() else { return .healthy }
+            // No lease normally means no LidAwake-owned state. Markers are the
+            // exception: a session was armed and its lease vanished before its
+            // mechanism was cleared.
+            let clamshellOwned = leaseStore.hasClamshellOwnedMarker()
+            let pmsetOwned = leaseStore.hasPmsetOwnedMarker()
+            guard clamshellOwned || pmsetOwned else { return .healthy }
             do {
-                try system.setClamshellOverride(false)
-                try? leaseStore.setClamshellOwnedMarker(false)
-                leaseStore.appendLog("WATCHDOG cleared orphaned clamshell marker")
-                return .recovered(reason: "orphaned clamshell marker")
+                if clamshellOwned {
+                    try system.setClamshellOverride(false)
+                    try? leaseStore.setClamshellOwnedMarker(false)
+                }
+                if pmsetOwned {
+                    if pmsetGrantInstalled() {
+                        try system.setSystemSleepDisabled(false)
+                        let after = system.snapshot()
+                        guard after.sleepDisabledKnown && !after.sleepDisabled else {
+                            throw LidAwakeError.pmsetFailed(
+                                -1,
+                                "orphaned marker: pmset still on"
+                            )
+                        }
+                        try? leaseStore.setPmsetOwnedMarker(false)
+                    } else {
+                        let after = system.snapshot()
+                        guard after.sleepDisabledKnown else {
+                            throw LidAwakeError.pmsetFailed(
+                                -1,
+                                "orphaned marker: sleep state is unknown"
+                            )
+                        }
+                        if after.sleepDisabled {
+                            throw LidAwakeError.pmsetPermissionMissing
+                        }
+                        // Flag is already off; the marker is just stale.
+                        try? leaseStore.setPmsetOwnedMarker(false)
+                    }
+                }
+                leaseStore.appendLog("WATCHDOG cleared orphaned ownership marker")
+                return .recovered(reason: "orphaned ownership marker")
             } catch {
                 leaseStore.appendLog(
-                    "WATCHDOG orphaned clamshell clear failed: \(error.localizedDescription)"
+                    "WATCHDOG orphaned marker clear failed: \(error.localizedDescription)"
                 )
-                return .clearFailed(reason: "orphaned clamshell marker: \(error.localizedDescription)")
+                return .clearFailed(reason: "orphaned marker: \(error.localizedDescription)")
             }
         }
 
