@@ -4,6 +4,18 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-10
+
+### Fixed
+
+- Cmd-Q now works. The custom accessory app had no main menu, so the standard
+  Quit key equivalent was never installed; the app stayed running after Cmd-Q.
+  A main menu Quit item routes through the existing clean-shutdown path, and
+  the popover key handler also handles Cmd-Q.
+- Quit help/docs now state that a clean Quit removes the watchdog, while a
+  Force Quit or crash deliberately leaves `lidawake-ctl` running for recovery.
+- Added a regression test asserting the Cmd-Q menu item and action.
+
 ## [1.1.0] - 2026-12-03
 
 Safety and audit release. No hardware behaviour is claimed beyond the

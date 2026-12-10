@@ -670,7 +670,7 @@ struct MenuBarView: View {
         }
         .disabled(model.isBusy)
         .accessibilityLabel("Quit LidAwake")
-        .help("Quit LidAwake and restore normal sleep for this session.")
+        .help("Quit LidAwake, restore normal sleep, and remove the background safety check.")
 
         .buttonStyle(.bordered)
         .controlSize(.regular)

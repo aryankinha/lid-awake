@@ -151,8 +151,16 @@ private func refuseLiveForeignOwner() {
 }
 
 private func printVersion() {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? "1.1.0"
+    // The CLI lives in Contents/Resources; Bundle.main is not the app bundle.
+    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    let appBundle = Bundle(
+        url: executable
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    )
+    let version = appBundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        ?? "dev"
     print("lidawake-ctl \(version)")
 }
 

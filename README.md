@@ -59,6 +59,8 @@ session is active or a sleep flag is set outside LidAwake.
 3. Click **Turn On**.
 4. Close the lid after the panel says the session is on.
 5. Click **Turn Off** to restore normal sleep.
+6. To stop LidAwake itself, click **Quit** in the panel footer or press
+   **Cmd-Q**. Closing the panel does not quit the app.
 
 **Trip Mode** (on by default) waits for the first lid close and then turns the
 session off when the lid is reopened. Sessions are capped at eight hours.
@@ -174,6 +176,23 @@ sudo pmset -a disablesleep 0
 
 **I see an older interface.** Quit LidAwake, rerun the installer, and open the
 copy in `~/Applications`, not an older build in Downloads.
+
+**LidAwake still appears in Activity Monitor after quitting.** A normal Quit
+(Cmd-Q or the footer button) stops the app process and removes its
+`lidawake-ctl watchdog` helper, the LaunchAgent and the support directory. The
+app bundle stays in `~/Applications`. A **Force Quit or crash**
+kills only the app; the watchdog deliberately remains to clear an owned sleep
+override, and then stays loaded as a safety helper. Check with:
+
+```sh
+~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl doctor
+```
+
+If no session is active and you want to remove a leftover watchdog, run
+`~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl uninstall-watchdog`
+or the full uninstaller. Do not remove it while a session is active. Activity
+Monitor may show `LidAwake`, `lidawake-ctl`, and `caffeinate`; the latter is the
+temporary idle-sleep helper.
 
 ## Uninstall
 

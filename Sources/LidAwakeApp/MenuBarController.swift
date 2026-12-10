@@ -131,6 +131,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [clicks, .keyDown]) { [weak self] event in
             guard let self, self.popover.isShown else { return event }
             if event.type == .keyDown {
+                // A key popover can receive Cmd-Q even when the accessory app
+                // is not the frontmost application; route it through the same
+                // clean-shutdown path as the footer button.
+                if event.modifierFlags.contains(.command),
+                   event.charactersIgnoringModifiers?.lowercased() == "q" {
+                    self.model.quit()
+                    return nil
+                }
                 // Native menus handle Escape within their own tracking loop.
                 guard event.charactersIgnoringModifiers == "\u{1b}" else { return event }
                 self.popover.close()
