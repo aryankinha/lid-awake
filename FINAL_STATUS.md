@@ -61,7 +61,7 @@
 - Native notifications.
 - Install/uninstall no-admin; optional pmset fallback scripts with exact sudoers
   rule and retrying boot reset.
-- 68 unit tests passed at the 1.0.0 snapshot (now 168: 157 core + 11 app).
+- 68 unit tests passed at the 1.0.0 snapshot (now 169: 157 core + 12 app).
 - Monitor integration test (ioreg/pmset) passes.
 - CLI 20-toggle/no-unintended-settings test passes.
 - App and CLI SIGKILL recovery pass; caffeinate helper disappears; watchdog clears.

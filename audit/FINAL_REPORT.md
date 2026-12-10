@@ -17,7 +17,7 @@ success without clearing the clamshell override; clean shutdown could delete a
 foreign recovery lease; the CLI could break a live session; and a marker fix
 introduced a re-entrant file-lock deadlock.
 
-Those are fixed, with regression tests. The project now has 168 passing tests,
+Those are fixed, with regression tests. The project now has 169 passing tests,
 CI on Apple silicon and Intel runners, a gated release workflow, a safe
 verification path, ownership-safe uninstall, and documentation that no longer
 claims things the code does not do. Core state-machine logic (excluding
@@ -38,7 +38,7 @@ A 10 means nothing left to improve; 7+ requires evidence.
 |---|---:|---:|---:|---|
 | Correctness | 4 | 7.5 | +3.5 | Missing-lease, foreign-shutdown, CLI ownership, deadlock and selector failures fixed with tests |
 | Security | 5 | 7 | +2 | Least privilege kept; markers and uninstaller hardened; ad-hoc signing/URL risk remain |
-| Test coverage & quality | 3.5 | 6.5 | +3 | 168 tests; core logic 92.6%; AppModel/installers still weak |
+| Test coverage & quality | 3.5 | 6.5 | +3 | 169 tests; core logic 92.6%; AppModel/installers still weak |
 | Architecture | 4.5 | 6 | +1.5 | Pure policy extracted; AppModel/CLI still large |
 | Code quality | 5 | 6.5 | +1.5 | Deadlock, dead API, duplicated guards and bad error paths reduced |
 | Performance/efficiency | 4.5 | 6 | +1.5 | Healthy-path launchctl spawn removed; offscreen timer gated; no active-session A/B |
@@ -62,12 +62,31 @@ a perfect score is made.
 - `audit/rounds/round-2.md` — re-review, fixed/open reconciliation, score deltas.
 - `audit/rounds/round-3.md` — stabilisation after round-2 findings; final state
   and exit-criteria audit.
+- `audit/rounds/quit-investigation.md` — 2026-12-10 Cmd-Q root cause and 1.1.1 fix.
 - `audit/BOARD.md` — 85+ messages including disputes and corrections.
+
+## Post-audit follow-up (1.1.1, 2026-12-10)
+
+A user reported that the app remained running after quitting. The root cause was
+**Cmd-Q was never wired**: the custom accessory app had no `NSApp.mainMenu`, so
+AppKit had no Quit key equivalent and `applicationShouldTerminate` never ran.
+URL quit, menu-button quit and AppleEvent quit already worked and were verified
+live. The fix adds a main menu Quit item (Cmd-Q -> `NSApplication.terminate`),
+routes Cmd-Q from a key popover through the same guarded shutdown, and adds
+`ApplicationMenuTests.testMainMenuHasCmdQQuit`.
+
+Force Quit/SIGTERM/SIGKILL still leave `lidawake-ctl watchdog` by design; it
+clears any owned sleep override and remains a safety daemon. Clean Quit removes
+it. README troubleshooting and CHANGELOG now state the difference. Verification:
+169 tests pass; ten consecutive clean URL quits left no processes; Cmd-Q on the
+installed app removed app, watchdog, plist and support directory. Residual:
+`QUIT-003` (silent refused quit), `QUIT-004` (narrow uninstall poll race),
+`QUIT-005` (no hosted quit-path harness).
 
 ## Findings
 
-`audit/findings.jsonl` contains **172** deduplicated findings:
-**93 fixed, 61 open, 13 wontfix, 5 disputed**. Severity: 1 critical, 29 high,
+`audit/findings.jsonl` contains **177** deduplicated findings:
+**94 fixed, 64 open, 14 wontfix, 5 disputed**. Severity: 1 critical, 29 high,
 69 medium, 62 low, 11 info. **Zero open critical/high findings.** The remaining
 open items are medium/low and listed in the roadmap.
 
@@ -155,7 +174,7 @@ See `audit/findings.jsonl` for full evidence. The main ones:
 
 Baseline at `f911828`: **76 tests** (65 core + 11 app), 0 failures; core line
 coverage 64.60%; app target 19.55% including linked core; AppModel 0%.
-Current: **168 tests** (157 core + 11 app), 0 failures, no flakes observed in
+Current: **169 tests** (157 core + 12 app), 0 failures, no flakes observed in
 repeated runs.
 
 Coverage (`swift test --enable-code-coverage` + `llvm-cov`):
@@ -181,11 +200,11 @@ ineffective, URL parser, preflight, models, and a deadlock regression with a
 
 Hardware tests were **not** run during the audit on the host: the project
 touches sleep state and the instructions require sandbox/mock testing. The
-app was built, signed and installed at 1.1.0; the final dist build is built and
+app was built, signed and installed at 1.1.1; the final dist build is built and
 verified, but reinstall is pending because a user session became active. Do not
 disturb it. `./scripts/test-monitor.sh` (read-only) passed before and after.
-Final dist: 1.1.0, `x86_64 arm64`, executable SHA-256
-`99207851bfa95273b5d85949849c771a1c3dbc94c4d2d5cb24a410d2bf675b8c`.
+Final dist: 1.1.1, `x86_64 arm64`, executable SHA-256
+`23dd0dfe994a3dd0d1611c5d48621dbcd6ea51d91b44e7c95437890cf4f7992d`.
 
 ## Security report
 
@@ -218,7 +237,7 @@ post-install sample:
 | In-app `waitUntilExit` wall | 0.795% | 0 samples | Code inspection + post-install sample |
 | Offscreen SwiftUI layout | 192 `sizeThatFits` / 10 s (active) | 0 in 5 s (no session) | Visibility gating added; active-session measurement pending |
 | Build | 10.3 s clean arm64 / 12.7 s universal | 3.5 s warm / 12.5 s universal | Build time unchanged materially |
-| Package | 3.0 MB thin / 5.1 MB universal / 1.9 MB zip | same | Version 1.1.0 |
+| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.1.1 |
 
 Optimisations applied: heartbeat-first watchdog checks, timer tolerance,
 TimelineView only while the popover is visible, log rotation, helper staging,
@@ -226,7 +245,7 @@ bounded pmset. No claim of a measured active-session win without an A/B.
 
 ## What could NOT be verified
 
-- Physical lid-close and Trip Mode on the 1.1.0 build (hardware-only).
+- Physical lid-close and Trip Mode on the 1.1.1 build (hardware-only).
 - Real low-battery cutoff and real thermal-pressure cutoff.
 - Logout/login-window, fast user switching, FileVault, and reboot recovery for
   the optional pmset fallback.
@@ -239,13 +258,13 @@ bounded pmset. No claim of a measured active-session win without an A/B.
   code inspection and historical captures.
 
 All are labeled **UNVERIFIED** here and in `TEST_RESULTS.md`; none are claimed
-as passing for 1.1.0.
+as passing for 1.1.1.
 
 ## Prioritised roadmap
 
-### P0 — before calling 1.1.0 production-ready
+### P0 — before calling 1.1.1 production-ready
 
-1. Run the full hardware matrix on 1.1.0: lid-close, Trip Mode, timer, CLI,
+1. Run the full hardware matrix on 1.1.1: lid-close, Trip Mode, timer, CLI,
    app SIGKILL, clean quit, uninstall while armed.
 2. Test low-battery and thermal cutoffs, plus logout/login-window and FileVault.
 3. Install/remove the optional admin fallback and verify boot reset.
@@ -279,7 +298,7 @@ as passing for 1.1.0.
 ## PR description (ready to paste)
 
 ```markdown
-## LidAwake 1.1.0 — multi-agent safety and release hardening
+## LidAwake 1.1.1 — multi-agent safety and release hardening
 
 This PR closes the audit’s critical/high findings and adds the missing
 verification, CI and documentation around a local sleep-control utility.
@@ -309,10 +328,10 @@ verification, CI and documentation around a local sleep-control utility.
   gated tagged release with changelog/version checks and SHA-256.
 
 ### Tests / docs
-- 168 tests (157 core + 11 app); core logic ~92.6% covered; deadlock,
+- 169 tests (157 core + 12 app); core logic ~92.6% covered; deadlock,
   missing-lease and foreign-shutdown regressions included.
 - README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC + issue/PR templates.
-- Hardware-only claims are explicitly UNVERIFIED for 1.1.0.
+- Hardware-only claims are explicitly UNVERIFIED for 1.1.1.
 
 ### Not verified
 Physical lid/Intel, real battery/thermal cutoff, logout/FileVault, admin

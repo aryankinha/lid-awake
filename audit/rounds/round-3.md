@@ -25,7 +25,7 @@ code; no new hardware test was run.
 
 ## Final state
 
-- 168 tests pass (157 core + 11 app); zero failures.
+- 169 tests pass (157 core + 12 app); zero failures.
 - All linked core coverage 73.38%; core logic excluding hardware/UI adapters
   ~92.6%; AppModel/AppKit/installers remain 0%.
 - 172 findings: 93 fixed, 61 open, 13 wontfix, 5 disputed; zero open
