@@ -87,7 +87,7 @@ installed app removed app, watchdog, plist and support directory. Residual:
 
 `audit/findings.jsonl` contains **177** deduplicated findings:
 **94 fixed, 64 open, 14 wontfix, 5 disputed**. Severity: 1 critical, 29 high,
-69 medium, 62 low, 11 info. **Zero open critical/high findings.** The remaining
+70 medium, 65 low, 12 info. **Zero open critical/high findings.** The remaining
 open items are medium/low and listed in the roadmap.
 
 ### Fixed (highest impact)
