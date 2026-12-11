@@ -104,11 +104,15 @@ private func usage(exitCode: Int32 = 64) -> Never {
     let text = """
     usage: lidawake-ctl <command>
 
-      status [--json]        Read live sleep/lid/battery/thermal state
+      on --minutes N         Start an app-owned session and return immediately
+      off                    Stop the app-owned session and return
+      status [--json|--brief]
+                             Read live state; --brief is one-line JSON for agents
+      agent-help             Minimal commands/JSON for AI agents
       doctor                 Read-only install/session/watchdog diagnostics
       clamshell on|off       Set or clear the private clamshell override
       probe [--json]         Set/clear the override and print state transitions
-      arm [options]          Start a session and hold it until it auto-ends
+      arm [options]          Start a blocking CLI-owned session
       disarm [--force]       Clear the current session/override
                              --force breaks a live session owned elsewhere
       recover                Run one watchdog recovery pass (safe, read-back verified)
@@ -133,6 +137,94 @@ private func usage(exitCode: Int32 = 64) -> Never {
         fputs(text + "\n", stderr)
     }
     exit(exitCode)
+}
+
+private func currentLease() -> SessionLease? {
+    do { return try store.load() } catch { return nil }
+}
+
+private func briefStatus() -> BriefStatus {
+    BriefStatus(
+        snapshot: monitor.snapshot(),
+        lease: currentLease(),
+        health: (try? store.loadHealth()) ?? nil
+    )
+}
+
+private func printBrief() {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    guard let data = try? encoder.encode(briefStatus()),
+          let text = String(data: data, encoding: .utf8) else {
+        print("{}")
+        return
+    }
+    print(text)
+}
+
+private func installedAppURL() -> URL? {
+    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    let candidate = executable
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    if FileManager.default.fileExists(
+        atPath: candidate.appendingPathComponent("Contents/Info.plist").path
+    ) {
+        return candidate
+    }
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let fallbacks = [
+        home.appendingPathComponent("Applications/LidAwake.app"),
+        URL(fileURLWithPath: "/Applications/LidAwake.app")
+    ]
+    return fallbacks.first {
+        FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path)
+    }
+}
+
+private func open(_ target: URL, with app: URL) -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-a", app.path, target.absoluteString]
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    do {
+        try process.run()
+    } catch {
+        return false
+    }
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
+private func waitForLease(present: Bool, timeout: TimeInterval) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if (currentLease() != nil) == present { return true }
+        Thread.sleep(forTimeInterval: 0.2)
+    }
+    return (currentLease() != nil) == present
+}
+
+private func printAgentHelp() -> Never {
+    print("""
+    lidawake-ctl — agent commands
+      on --minutes N [--mode clamshell|system] [--trip|--no-trip]
+      status --brief
+      off
+
+    `on` is non-blocking and app-owned: the session survives the agent process
+    ending (including a usage-limit kill) until its timer, battery floor or
+    thermal guard stops it. `arm` is blocking and tied to the calling process.
+    `status --brief` prints one compact JSON line with:
+      active stopping mode remaining lid sleep_blocked battery power thermal watchdog
+
+    Exit codes: 0 success, 1 failed/timeout, 64 usage. Poll status no faster
+    than every 15–30 s. Docs: AGENT_USAGE.md.
+    """)
+    exit(0)
 }
 
 /// Refuse a selector-level command when another live process owns a session.
@@ -178,12 +270,19 @@ guard let command = arguments.first else { usage() }
 
 switch command {
 case "status":
-    guard arguments.dropFirst().allSatisfy({ $0 == "--json" }) else { usage() }
-    if arguments.contains("--json") {
+    let flags = Array(arguments.dropFirst())
+    guard flags.allSatisfy({ $0 == "--json" || $0 == "--brief" }),
+          !(flags.contains("--json") && flags.contains("--brief")) else { usage() }
+    if flags.contains("--brief") {
+        printBrief()
+    } else if flags.contains("--json") {
         print(json(snapshotPayload()))
     } else {
         printStatus()
     }
+
+case "agent-help":
+    printAgentHelp()
 
 case "--version", "version":
     guard arguments.count == 1 else { usage() }
@@ -362,6 +461,75 @@ case "probe":
         }
     } catch {
         fputs("error: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
+
+case "on":
+    var minutes = 120.0
+    var mode = SleepMode.clamshell
+    var tripMode = true
+    var index = 1
+    while index < arguments.count {
+        switch arguments[index] {
+        case "--minutes":
+            index += 1
+            guard index < arguments.count, let value = Double(arguments[index]),
+                  value.isFinite, value >= 0 else { usage() }
+            if value > 480 {
+                fputs("warning: --minutes is capped at 480 (8 hours)\n", stderr)
+            }
+            minutes = min(value, 480)
+        case "--mode":
+            index += 1
+            guard index < arguments.count,
+                  let value = SleepMode(rawValue: arguments[index]) else { usage() }
+            mode = value
+        case "--trip":
+            tripMode = true
+        case "--no-trip":
+            tripMode = false
+        default:
+            usage()
+        }
+        index += 1
+    }
+
+    guard let app = installedAppURL() else {
+        fputs("error: LidAwake.app was not found; run scripts/install.sh\n", stderr)
+        exit(1)
+    }
+    let url = AgentControlURL.on(minutes: minutes, mode: mode, tripMode: tripMode)
+    guard open(url, with: app) else {
+        fputs("error: could not open LidAwake.app\n", stderr)
+        exit(1)
+    }
+    if waitForLease(present: true, timeout: 10) {
+        printBrief()
+    } else {
+        fputs("error: session did not start; check doctor and the panel\n", stderr)
+        printBrief()
+        exit(1)
+    }
+
+case "off":
+    guard arguments.count == 1 else { usage() }
+    if currentLease() == nil {
+        printBrief()
+        exit(0)
+    }
+    guard let app = installedAppURL() else {
+        fputs("error: LidAwake.app was not found; use `disarm` for a CLI session\n", stderr)
+        exit(1)
+    }
+    guard open(AgentControlURL.off, with: app) else {
+        fputs("error: could not open LidAwake.app\n", stderr)
+        exit(1)
+    }
+    if waitForLease(present: false, timeout: 10) {
+        printBrief()
+    } else {
+        fputs("error: session did not stop; use `disarm` or check the panel\n", stderr)
+        printBrief()
         exit(1)
     }
 

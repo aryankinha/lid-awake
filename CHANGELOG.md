@@ -4,6 +4,20 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-12
+
+### Added
+
+- Agent-facing `lidawake-ctl on --minutes N` and `off`: non-blocking, app-owned
+  sessions that survive the calling agent process ending or hitting a usage
+  limit. Timer, battery, thermal and Trip Mode guards still apply.
+- `status --brief`: one compact JSON line for agents, with `active`, `remaining`,
+  `lid`, `sleep_blocked`, `battery`, `power`, `thermal`, `watchdog` and
+  `stopping`.
+- `agent-help` and `AGENT_USAGE.md` with a minimal loop, JSON schema, exit codes
+  and usage-limit guidance.
+- `BriefStatus`/`AgentControlURL` core types with tests.
+
 ## [1.1.1] - 2026-12-10
 
 ### Fixed

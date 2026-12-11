@@ -115,7 +115,11 @@ CTL=~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl
 
 | Command | Purpose |
 |---|---|
+| `on --minutes N` | Start an app-owned, non-blocking session; survives the caller exiting. |
+| `off` | Stop the app-owned session. |
 | `status [--json]` | Read live sleep/lid/battery/thermal state and the lease. |
+| `status --brief` | One-line JSON for agents/scripts. |
+| `agent-help` | Minimal agent command reference. |
 | `doctor` | Read-only install/session/watchdog diagnostics; exits non-zero on failures. |
 | `clamshell on\|off` | Set or clear the private clamshell override directly. |
 | `probe [--json]` | Set/clear the override and print the observed transition. |
@@ -131,6 +135,22 @@ CTL=~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl
 `arm` options: `--minutes N` (0 means the 8-hour cap; values above 480 print a
 warning and are capped), `--mode clamshell|system`, `--trip` / `--no-trip`,
 `--battery-floor N` (10–50), `--no-thermal`.
+
+### AI agents
+
+Use `on`, `status --brief` and `off`; they are non-blocking and token-efficient.
+
+```sh
+CTL=~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl
+"$CTL" on --minutes 90
+"$CTL" status --brief
+"$CTL" off
+"$CTL" agent-help
+```
+
+The app owns the session, so it continues if the agent process ends or hits a
+usage limit, until the timer or a safety guard stops it. See
+[AGENT_USAGE.md](AGENT_USAGE.md) for the JSON schema and failure guidance.
 
 ## URL automation
 
@@ -262,5 +282,6 @@ Report vulnerabilities through GitHub’s private vulnerability reporting:
 - [Test evidence](TEST_RESULTS.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
+- [AI agent usage](AGENT_USAGE.md)
 - [Audit report](audit/FINAL_REPORT.md) (multi-agent review, 2026-12)
 - [License](LICENSE) (MIT)
