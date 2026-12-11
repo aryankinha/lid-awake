@@ -21,6 +21,7 @@ public final class WatchdogRunner {
     public let isHelperProcess: (Int32) -> Bool
     public let killHelper: (Int32) -> Void
     public let pmsetGrantInstalled: () -> Bool
+    public let recoverLidFocus: (() -> String?)?
 
     public init(
         leaseStore: LeaseStoring,
@@ -33,7 +34,8 @@ public final class WatchdogRunner {
         killHelper: @escaping (Int32) -> Void = { kill($0, SIGTERM) },
         pmsetGrantInstalled: @escaping () -> Bool = {
             FileManager.default.fileExists(atPath: PmsetController.sudoersPath)
-        }
+        },
+        recoverLidFocus: (() -> String?)? = nil
     ) {
         self.leaseStore = leaseStore
         self.system = system
@@ -44,6 +46,7 @@ public final class WatchdogRunner {
         self.isHelperProcess = isHelperProcess
         self.killHelper = killHelper
         self.pmsetGrantInstalled = pmsetGrantInstalled
+        self.recoverLidFocus = recoverLidFocus
     }
 
     /// Avoid sending SIGTERM to a reused PID after the original caffeinate
@@ -73,6 +76,10 @@ public final class WatchdogRunner {
                     updatedAt: current
                 )
             )
+        }
+
+        if let recoverLidFocus, let error = recoverLidFocus() {
+            leaseStore.appendLog("WATCHDOG lid-focus restore failed: \(error)")
         }
 
         let lease: SessionLease?

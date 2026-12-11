@@ -513,6 +513,41 @@ struct MenuBarView: View {
         }
     }
 
+    private var lidFocusSettings: some View {
+        VStack(spacing: 0) {
+            SettingsToggleRow(
+                title: "Lid-closed focus",
+                isOn: $model.lidFocusEnabled,
+                subtitle: "During a session, dim the display and mute all speakers when the lid closes."
+            )
+            if model.lidFocusEnabled {
+                GroupDivider()
+                SettingsToggleRow(title: "Dim display", isOn: $model.lidFocusDim)
+                GroupDivider()
+                SettingsToggleRow(title: "Mute speakers", isOn: $model.lidFocusMute)
+                if model.lidFocusDim {
+                    GroupDivider()
+                    SettingsMenuRow(
+                        title: "Dim level",
+                        value: "\(model.lidFocusBrightness)%",
+                        choices: lidFocusBrightnessChoices,
+                        selectedID: "\(model.lidFocusBrightness)",
+                        onSelect: { choice in
+                            guard let value = Int(choice.id) else { return }
+                            model.lidFocusBrightness = min(max(value, 10), 50)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private var lidFocusBrightnessChoices: [SettingsMenuChoice] {
+        [10, 20, 30, 50].map {
+            SettingsMenuChoice(id: "\($0)", title: "\($0)%")
+        }
+    }
+
     private var batteryChoices: [SettingsMenuChoice] {
         var values = Set(stride(from: 10, through: 50, by: 5))
         values.insert(min(max(model.batteryFloor, 10), 50))
@@ -611,6 +646,9 @@ struct MenuBarView: View {
                 GroupDivider()
                 temperatureSetting
             }
+
+            GroupDivider()
+            lidFocusSettings
 
             GroupDivider()
 

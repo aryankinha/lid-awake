@@ -4,6 +4,12 @@ import LidAwakeCore
 private let monitor = IOKitSystemMonitor()
 private let store = FileLeaseStore()
 
+private func lidFocusEffects() -> LidFocusEffects {
+    LidFocusEffects(
+        stateURL: store.directory.appendingPathComponent("lid-focus-state.json")
+    )
+}
+
 private func json<T: Encodable>(_ value: T) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -687,7 +693,12 @@ case "disarm":
     }
 
 case "recover":
-    let runner = WatchdogRunner(leaseStore: store, system: monitor)
+    let effects = lidFocusEffects()
+    let runner = WatchdogRunner(
+        leaseStore: store,
+        system: monitor,
+        recoverLidFocus: { effects.recoverIfOwnerGone() }
+    )
     switch runner.runOnce() {
     case .healthy:
         print("nothing to recover")
@@ -701,7 +712,12 @@ case "recover":
     }
 
 case "watchdog":
-    let runner = WatchdogRunner(leaseStore: store, system: monitor)
+    let effects = lidFocusEffects()
+    let runner = WatchdogRunner(
+        leaseStore: store,
+        system: monitor,
+        recoverLidFocus: { effects.recoverIfOwnerGone() }
+    )
     runner.runForever()
 
 case "install-watchdog":

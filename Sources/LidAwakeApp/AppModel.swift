@@ -95,6 +95,30 @@ final class AppModel: ObservableObject {
     @Published var thermalGuard = true {
         didSet { defaults.set(thermalGuard, forKey: Keys.thermalGuard) }
     }
+    @Published var lidFocusEnabled = true {
+        didSet {
+            defaults.set(lidFocusEnabled, forKey: Keys.lidFocusEnabled)
+            updateLidFocusNow()
+        }
+    }
+    @Published var lidFocusDim = true {
+        didSet {
+            defaults.set(lidFocusDim, forKey: Keys.lidFocusDim)
+            updateLidFocusNow()
+        }
+    }
+    @Published var lidFocusMute = true {
+        didSet {
+            defaults.set(lidFocusMute, forKey: Keys.lidFocusMute)
+            updateLidFocusNow()
+        }
+    }
+    @Published var lidFocusBrightness = 20 {
+        didSet {
+            defaults.set(lidFocusBrightness, forKey: Keys.lidFocusBrightness)
+            updateLidFocusNow()
+        }
+    }
 
     private let defaults = UserDefaults.standard
     private let monitor = IOKitSystemMonitor()
@@ -105,6 +129,7 @@ final class AppModel: ObservableObject {
     private let pmset = PmsetController()
     private let notifications = NotificationService()
     private let caffeinate = CaffeinateHelper()
+    private let lidFocus: LidFocusController
 
     private var uiTimer: Timer?
     private var leaseTimer: Timer?
@@ -125,6 +150,10 @@ final class AppModel: ObservableObject {
         static let trip = "tripMode"
         static let batteryFloor = "batteryFloor"
         static let thermalGuard = "thermalGuard"
+        static let lidFocusEnabled = "lidFocusEnabled"
+        static let lidFocusDim = "lidFocusDim"
+        static let lidFocusMute = "lidFocusMute"
+        static let lidFocusBrightness = "lidFocusBrightness"
     }
 
     init() {
@@ -132,6 +161,11 @@ final class AppModel: ObservableObject {
         self.store = store
         self.controller = SessionController(system: monitor, leaseStore: store)
         self.watchdogInstaller = WatchdogInstaller(store: store)
+        self.lidFocus = LidFocusController(
+            effects: LidFocusEffects(
+                stateURL: store.directory.appendingPathComponent("lid-focus-state.json")
+            )
+        )
 
         if let raw = defaults.string(forKey: Keys.mode), let mode = SleepMode(rawValue: raw) {
             self.mode = mode
@@ -147,6 +181,21 @@ final class AppModel: ObservableObject {
         }
         if defaults.object(forKey: Keys.thermalGuard) != nil {
             self.thermalGuard = defaults.bool(forKey: Keys.thermalGuard)
+        }
+        if defaults.object(forKey: Keys.lidFocusEnabled) != nil {
+            self.lidFocusEnabled = defaults.bool(forKey: Keys.lidFocusEnabled)
+        }
+        if defaults.object(forKey: Keys.lidFocusDim) != nil {
+            self.lidFocusDim = defaults.bool(forKey: Keys.lidFocusDim)
+        }
+        if defaults.object(forKey: Keys.lidFocusMute) != nil {
+            self.lidFocusMute = defaults.bool(forKey: Keys.lidFocusMute)
+        }
+        if defaults.object(forKey: Keys.lidFocusBrightness) != nil {
+            self.lidFocusBrightness = min(
+                max(defaults.integer(forKey: Keys.lidFocusBrightness), 10),
+                50
+            )
         }
 
         self.snapshot = monitor.snapshot()
@@ -530,6 +579,11 @@ final class AppModel: ObservableObject {
             }
         }
 
+        if let error = lidFocus.restore() {
+            // Keep the persisted original state for the next launch; do not
+            // trap the user in a running app because an audio API is busy.
+            NSLog("LidAwake lid-focus restore failed during quit: %@", error)
+        }
         caffeinate.stop()
         guard clean else { return true }
 
@@ -848,6 +902,9 @@ final class AppModel: ObservableObject {
             if loaded != watchdogLoaded { watchdogLoaded = loaded }
             if watchdogHealthy { watchdogHealthy = false }
         }
+        if let error = lidFocus.refresh() {
+            store.appendLog("LIDFOCUS refresh error=\(error)")
+        }
         refresh()
     }
 
@@ -882,7 +939,32 @@ final class AppModel: ObservableObject {
             externalLease = nil
         }
 
+        updateLidFocus(using: newSnapshot)
         syncMenuIcon()
+    }
+
+    private func updateLidFocusNow() {
+        updateLidFocus(using: monitor.snapshot())
+    }
+
+    private func updateLidFocus(using snapshot: SystemSnapshot) {
+        let settings = LidFocusSettings(
+            enabled: lidFocusEnabled,
+            dimDisplay: lidFocusDim,
+            muteSpeakers: lidFocusMute,
+            dimPercent: lidFocusBrightness
+        )
+        if let error = lidFocus.update(
+            settings: settings,
+            sessionActive: controller.active != nil,
+            lidStateKnown: snapshot.lidStateKnown,
+            lidClosed: snapshot.lidClosed
+        ) {
+            // Cosmetic effects must not look like a sleep-safety failure or
+            // gate arm/disarm/quit. Record it for diagnostics instead.
+            NSLog("LidAwake lid-focus unavailable: %@", error)
+            store.appendLog("LIDFOCUS error=\(error)")
+        }
     }
 
     private func reconcileOwnership() {
