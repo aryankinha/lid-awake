@@ -168,13 +168,13 @@
         ]
       },
       "evidence": [
-        "169 tests pass (157 core + 12 app)",
+        "177 tests pass (165 core + 12 app)",
         "core logic excluding hardware/UI adapters ~92.6% line coverage",
         "all linked core 73.38% line coverage",
         "zero open critical/high findings (see audit/findings.jsonl)",
         "CI + gated release workflow with pinned actions",
         "README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC added",
-        "installed 1.1.1 hash matches dist; doctor OK; no lease",
+        "installed 1.1.1 remains active; final 1.2.0 dist built, install pending",
         "round-2 reviews available: devops-round2, dependencies-round2, red-team-round2; other round-2 agents hit provider usage limits, so their scores are reconciled from round-1 evidence + verified fixes"
       ],
       "disagreements": [
