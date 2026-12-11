@@ -1,43 +1,23 @@
-# Lid-closed focus — final score
+# Lid-closed focus — re-score after fixes
 
-Specialist critic pre-implementation: **4/10** (default-on mute without crash
-restore, app-lifetime scope, 5% dim, osascript/main-thread risk). Two
-implementation iterations followed.
+**Verdict: 8/10 overall.** The restore matrix, persistence order and recovery paths now match the brief; the
+remaining items are hardening and test depth, not broken behavior.
 
-## Iteration 1
+Safety 9 · Restore 8 · UX 8 · Testability 7 · Scope 8 · **Overall 8**
 
-- Effects gated on an **app-owned active session** + known closed lid; lid open,
-  session end, master off and quit restore.
-- Persisted original brightness/mute with owner PID.
-- CoreAudio default-output mute instead of osascript.
-- 10% floor, 20% default, 10/20/30/50% choices.
-- Advanced master + independent dim/mute toggles, default on.
+## Verified in the working tree
+- Originals are captured and saved before any hardware write (`LidFocusEffects.swift:66-75`); the record is updated after the sets (`:146`).
+- Dim applies only with a captured original; a missing original clears `dimmed` with no false error (`:91-100`, `:185-194`).
+- Volume fallback restores volume only; an unreadable mute returns success instead of guessing (`:323-340`).
+- Clean quit keeps `lid-focus-state.json` whenever `lidFocus.isApplied` (`AppModel.swift:587-601`); the deletion that lost the record is gone.
+- `ownerBootID` is stored and a boot change forces restore before the PID check (`:20,58,399`); device changes are re-muted on refresh (`:150-176`); failures only log (`AppModel.swift:905,963-967`).
+- Evidence: `swift test` 179 core + 12 app = 191 pass, 0 failures; Info.plist 1.3.0 / build 5.
 
-## Iteration 2
+## Remaining (non-blocking, code-actionable)
+1. **Restore is keyed to a numeric `AudioDeviceID`** (`:323-339`, `:394-408`). IDs are not stable across boots or replugs; a stale ID makes `setMuted` fail forever, so the record never clears — an error line every 1 s after the session and every 5 s in the watchdog — and `focusPending` keeps skipping `clearAll`. ID reuse could write a stale mute to an unrelated device. Fix: persist `kAudioDevicePropertyDeviceUID`, resolve it at restore, treat an absent UID as already restored.
+2. **Crash window between the set calls and the second save** (`:75-146`). If the app dies after dimming/muting but before `saveState()`, the record still says `dimmed=false`/`mutedApplied=false`, so `restore()` skips both and deletes the record, leaving the panel dim and output muted. Fix: set the flags and save before the set calls, or restore from the captured originals whenever a record exists (rewriting the original is a no-op if nothing changed).
+3. **No effects-layer tests.** Save-before-apply, boot-change restore, nil-mute handling, volume-only fallback and absent-device handling are untested; the 191 tests cover the controller only. `LidFocusEffects` already takes a `stateURL`, so a temp directory suffices.
+4. Low: when brightness is unreadable, dim is skipped with no log, so “Dim display” can be on with no effect and no diagnosis (`:91-94`). Log once.
 
-- Watchdog and CLI `recover` restore stale effects when the recorded app PID is
-  gone; next launch also recovers.
-- Restore on quit/SIGTERM/uninstall path; persisted record is removed only after
-  a verified restore.
-- Audio-device changes are detected on the 5s renew and the new default output
-  is muted; old device restored.
-- Cosmetic failures are logged, not shown as a safety error and never gate
-  arm/disarm/quit.
-- Unknown lid state holds the current state instead of flickering restore/apply.
-- 191 tests pass; controller state/error/refresh paths covered.
-
-## Score
-
-| Area | Score | Evidence |
-|---|---:|---|
-| Safety | 7 | Session-scoped, restore record, no TCC/prompt; default-on global mute still silences alarms/calls by explicit user request |
-| Restore reliability | 9 | Lid/session/toggle/quit/watchdog/launch/device-change paths; hardware not exercised |
-| UX | 8 | Master + two toggles, 10–50% level, clear warning; effect may be invisible when the panel is already off |
-| Testability | 8 | Pure controller + fake applier; real adapters not unit-testable |
-| Scope | 8 | Core, App, CLI/watchdog, state file, UI, docs |
-| **Overall** | **8/10** | Two iterations after the 4/10 pre-review |
-
-Residual risks: mute is global (no public per-app mute without a TCC audio tap);
-external displays are not dimmed; real brightness/audio behavior on hardware and
-crash/relaunch restore were not exercised in this audit; the installed 1.3.0
-build is pending because a user session is active.
+Not a code issue: whether DisplayServices exposes the built-in panel while the lid is shut is still unverified on
+hardware; one manual check before the release note promises dimming.

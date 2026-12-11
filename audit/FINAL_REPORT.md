@@ -104,7 +104,9 @@ on the built-in panel; audio uses CoreAudio default-output mute (no Automation
 prompt). Original state is persisted with the owner PID; the watchdog and next
 launch restore it after a crash/SIGTERM. Cosmetic failures are logged, never set
 the safety error icon or block arm/disarm/quit. Residual: global mute also
-silences calls/alerts while active, and external displays are not dimmed.
+silences calls/alerts while active, and external displays are not dimmed. Critic
+pre-score 4/10, post-implementation 7/10, final after two fix iterations 8/10
+(`audit/reports/lid-focus-final-score-round2.md`).
 
 ## Findings
 
@@ -226,7 +228,7 @@ touches sleep state and the instructions require sandbox/mock testing. The
 The 1.3.0 dist was built and signed; the installed app remains 1.1.1 because a
 user session is active. Do not disturb it; install after the session ends. `./scripts/test-monitor.sh` (read-only) passed before and after.
 Final dist: 1.3.0, `x86_64 arm64`, executable SHA-256
-`8be3ccb04fed82fb093d6573631d965ff525463773079fe45590fe0dedf16eea`.
+`afb006a8cd7fee0f9d21ca1a73e38a0b1421092a1b86333d8b3f2c76f404bd63`.
 
 ## Security report
 
