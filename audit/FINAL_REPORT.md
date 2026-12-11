@@ -228,7 +228,7 @@ touches sleep state and the instructions require sandbox/mock testing. The
 The 1.3.0 dist was built and signed; the installed app remains 1.1.1 because a
 user session is active. Do not disturb it; install after the session ends. `./scripts/test-monitor.sh` (read-only) passed before and after.
 Final dist: 1.3.0, `x86_64 arm64`, executable SHA-256
-`a43fab9d508d97e9efbaec9562866cd28d7eef43e273712e2a53a13cc44e40b4`.
+`4afc58cd56a6f143dd8c5e49c1d16a2092449ca0880bcb0d8d6cf2c469aed45b`.
 
 ## Security report
 
