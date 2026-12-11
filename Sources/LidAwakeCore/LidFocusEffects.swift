@@ -300,10 +300,6 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         return setBrightnessFn(display, clamped) == 0
     }
 
-    private func setBrightness(to percent: Int) -> Bool {
-        setBrightness(to: Float(min(max(percent, 10), 50)) / 100)
-    }
-
     // MARK: - Audio (CoreAudio; no Automation prompt, no subprocess)
 
     private func defaultOutputDevice() -> AudioDeviceID? {

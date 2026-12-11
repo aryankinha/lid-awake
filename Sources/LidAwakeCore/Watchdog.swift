@@ -220,9 +220,6 @@ public final class WatchdogRunner {
     }
 
     private func clear(lease: SessionLease, reason: String) -> WatchdogAction {
-        if let recoverLidFocus, let error = recoverLidFocus(true) {
-            leaseStore.appendLog("WATCHDOG lid-focus forced restore failed: \(error)")
-        }
         do {
             var recovered = false
             try leaseStore.update { latest in
@@ -231,6 +228,10 @@ public final class WatchdogRunner {
                 // A nil lease means the file disappeared, not that a newer
                 // session owns the state, so recovery should still run.
                 guard latest == lease || latest == nil else { return }
+
+                if let recoverLidFocus, let error = recoverLidFocus(true) {
+                    leaseStore.appendLog("WATCHDOG lid-focus forced restore failed: \(error)")
+                }
 
                 switch lease.mode {
                 case .clamshell:
