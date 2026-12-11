@@ -225,9 +225,9 @@ ineffective, URL parser, preflight, models, and a deadlock regression with a
 
 Hardware tests were **not** run during the audit on the host: the project
 touches sleep state and the instructions require sandbox/mock testing. The
-The 1.3.0 dist was built and signed; the installed app remains 1.1.1 because a
-user session is active. Do not disturb it; install after the session ends. `./scripts/test-monitor.sh` (read-only) passed before and after.
-Final dist: 1.3.0, `x86_64 arm64`, executable SHA-256
+The 1.3.0 dist was built, signed and installed after cleanly quitting the old
+1.1.1 session. The installed executable hash matches `dist`. `./scripts/test-monitor.sh` (read-only) passed before and after.
+Installed: 1.3.0, `x86_64 arm64`, executable SHA-256
 `4afc58cd56a6f143dd8c5e49c1d16a2092449ca0880bcb0d8d6cf2c469aed45b`.
 
 ## Security report
@@ -282,13 +282,13 @@ bounded pmset. No claim of a measured active-session win without an A/B.
   code inspection and historical captures.
 
 All are labeled **UNVERIFIED** here and in `TEST_RESULTS.md`; none are claimed
-as passing for 1.1.1.
+as passing for 1.3.0.
 
 ## Prioritised roadmap
 
-### P0 — before calling 1.1.1 production-ready
+### P0 — before calling 1.3.0 production-ready
 
-1. Run the full hardware matrix on 1.1.1: lid-close, Trip Mode, timer, CLI,
+1. Run the full hardware matrix on 1.3.0: lid-close, Trip Mode, timer, CLI,
    app SIGKILL, clean quit, uninstall while armed.
 2. Test low-battery and thermal cutoffs, plus logout/login-window and FileVault.
 3. Install/remove the optional admin fallback and verify boot reset.
@@ -355,7 +355,7 @@ verification, CI and documentation around a local sleep-control utility.
 - 191 tests (179 core + 12 app); core logic ~92.6% covered; deadlock,
   missing-lease and foreign-shutdown regressions included.
 - README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC + issue/PR templates.
-- Hardware-only claims are explicitly UNVERIFIED for 1.1.1.
+- Hardware-only claims are explicitly UNVERIFIED for 1.3.0.
 
 ### Not verified
 Physical lid/Intel, real battery/thermal cutoff, logout/FileVault, admin

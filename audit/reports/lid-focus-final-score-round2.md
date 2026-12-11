@@ -31,5 +31,5 @@ restore blockers. Both were addressed in code; this is the final synthesis.
 
 Remaining, explicitly accepted: global mute silences calls/alerts by user
 request; external displays are not dimmed; real brightness/audio hardware and
-crash/relaunch restore were not exercised in this audit; the installed build is
-pending because a user session is active.
+crash/relaunch restore were not exercised in this audit; the installed 1.3.0 build
+now matches the verified dist.
