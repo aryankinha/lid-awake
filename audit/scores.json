@@ -189,7 +189,7 @@
     "iterations": 2,
     "final": 8.0,
     "dimensions": {
-      "safety": 8,
+      "safety": 9,
       "restore_reliability": 8,
       "ux": 8,
       "testability": 7,
@@ -202,6 +202,6 @@
       "real hardware restore unverified",
       "1.3.0 install pending active session"
     ],
-    "history": "specialist pre 4/10; post-implementation 7/10; two iterations; final synthesis 8/10"
+    "history": "specialist pre 4/10; post-implementation 7/10; two iterations; final 8/10"
   }
 }

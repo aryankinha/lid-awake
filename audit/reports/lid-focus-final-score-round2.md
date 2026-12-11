@@ -22,7 +22,7 @@ restore blockers. Both were addressed in code; this is the final synthesis.
 
 | Area | Score | Evidence |
 |---|---:|---|
-| Safety | 8 | Session/lid gated, CoreAudio/DisplayServices no TCC, failure never gates sleep safety; default-on global mute remains an explicit user choice |
+| Safety | 9 | Session/lid gated, CoreAudio/DisplayServices no TCC, failure never gates sleep safety; default-on global mute remains an explicit user choice |
 | Restore reliability | 8 | Pre-write record, lid/session/toggle/quit/watchdog/launch/device-change/boot paths; real hardware still unverified |
 | UX | 8 | Master + two toggles, 10–50% level, default 20%, clear warning |
 | Testability | 7 | Controller/state transitions unit-tested; real display/audio adapters and crash/relaunch are not |
