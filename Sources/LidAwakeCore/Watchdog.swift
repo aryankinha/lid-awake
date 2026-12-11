@@ -21,7 +21,7 @@ public final class WatchdogRunner {
     public let isHelperProcess: (Int32) -> Bool
     public let killHelper: (Int32) -> Void
     public let pmsetGrantInstalled: () -> Bool
-    public let recoverLidFocus: (() -> String?)?
+    public let recoverLidFocus: ((Bool) -> String?)?
 
     public init(
         leaseStore: LeaseStoring,
@@ -35,7 +35,7 @@ public final class WatchdogRunner {
         pmsetGrantInstalled: @escaping () -> Bool = {
             FileManager.default.fileExists(atPath: PmsetController.sudoersPath)
         },
-        recoverLidFocus: (() -> String?)? = nil
+        recoverLidFocus: ((Bool) -> String?)? = nil
     ) {
         self.leaseStore = leaseStore
         self.system = system
@@ -78,7 +78,7 @@ public final class WatchdogRunner {
             )
         }
 
-        if let recoverLidFocus, let error = recoverLidFocus() {
+        if let recoverLidFocus, let error = recoverLidFocus(false) {
             leaseStore.appendLog("WATCHDOG lid-focus restore failed: \(error)")
         }
 
@@ -220,6 +220,9 @@ public final class WatchdogRunner {
     }
 
     private func clear(lease: SessionLease, reason: String) -> WatchdogAction {
+        if let recoverLidFocus, let error = recoverLidFocus(true) {
+            leaseStore.appendLog("WATCHDOG lid-focus forced restore failed: \(error)")
+        }
         do {
             var recovered = false
             try leaseStore.update { latest in

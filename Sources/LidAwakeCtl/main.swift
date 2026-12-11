@@ -697,7 +697,7 @@ case "recover":
     let runner = WatchdogRunner(
         leaseStore: store,
         system: monitor,
-        recoverLidFocus: { effects.recoverIfOwnerGone() }
+        recoverLidFocus: { force in effects.recoverIfOwnerGone(force: force) }
     )
     switch runner.runOnce() {
     case .healthy:
@@ -716,7 +716,7 @@ case "watchdog":
     let runner = WatchdogRunner(
         leaseStore: store,
         system: monitor,
-        recoverLidFocus: { effects.recoverIfOwnerGone() }
+        recoverLidFocus: { force in effects.recoverIfOwnerGone(force: force) }
     )
     runner.runForever()
 

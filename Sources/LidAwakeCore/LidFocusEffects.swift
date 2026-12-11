@@ -43,6 +43,24 @@ public final class LidFocusEffects: LidFocusEffectApplying {
 
     public var isApplied: Bool { state != nil }
 
+    @discardableResult
+    public func recoverIfOwnerGone(force: Bool = false) -> String? {
+        guard let data = try? Data(contentsOf: stateURL),
+              let saved = try? JSONDecoder().decode(Persisted.self, from: data) else {
+            return nil
+        }
+        if !force, let boot = saved.ownerBootID, boot == SystemInfo.bootID,
+           let owner = saved.ownerPID, SystemInfo.processIsAlive(owner) {
+            return nil
+        }
+        state = saved
+        let error = restore()
+        if let error {
+            NSLog("LidAwake lid-focus restore failed: %@", error)
+        }
+        return error
+    }
+
     public func apply(_ settings: LidFocusSettings) -> String? {
         var errors: [String] = []
         if state == nil {
@@ -75,13 +93,22 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         saveState()
 
         if settings.dimDisplay {
-            if state?.brightness == nil {
-                state?.dimmed = false
-            } else if setBrightness(to: settings.dimPercent) {
+            if let original = state?.brightness, original > 0.01 {
+                let target = min(Float(settings.dimPercent) / 100, original)
                 state?.dimmed = true
+                saveState()
+                if setBrightness(to: target) {
+                    if let after = currentBrightness(), after > original + 0.05 {
+                        state?.dimmed = false
+                        errors.append("display brightness did not decrease")
+                    }
+                } else {
+                    state?.dimmed = false
+                    errors.append("could not dim the built-in display")
+                }
             } else {
+                state?.brightness = nil
                 state?.dimmed = false
-                errors.append("could not dim the built-in display")
             }
         } else if state?.dimmed == true {
             if let original = state?.brightness, setBrightness(to: original) {
@@ -108,6 +135,7 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 let audio = readAudio(device: currentDevice)
                 state?.muted = audio.muted
                 state?.volumeScalar = audio.volume
+                saveState()
             }
             if state?.muted == nil, state?.volumeScalar == nil,
                state?.mutedApplied == false {
@@ -115,24 +143,35 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             } else if state?.mutedApplied == false, let device = state?.audioDevice {
                 if state?.muted == nil, let volume = state?.volumeScalar {
                     // We cannot verify the original mute state; use the known
-                    // volume so restore has a verifiable value.
-                    if setVolume(0, device: AudioDeviceID(device)) {
-                        state?.mutedApplied = true
-                        state?.usedVolumeFallback = true
-                        _ = volume
-                    } else {
-                        errors.append("could not mute the current audio output")
-                    }
-                } else if setMuted(true, device: AudioDeviceID(device)) {
-                    state?.mutedApplied = true
-                    state?.usedVolumeFallback = false
-                } else if let volume = state?.volumeScalar,
-                          setVolume(0, device: AudioDeviceID(device)) {
+                    // volume so restore has a verifiable value. Persist the
+                    // intent before the setter so a crash cannot skip restore.
                     state?.mutedApplied = true
                     state?.usedVolumeFallback = true
+                    saveState()
+                    if !setVolume(0, device: AudioDeviceID(device)) {
+                        state?.mutedApplied = false
+                        state?.usedVolumeFallback = false
+                        saveState()
+                        errors.append("could not mute the current audio output")
+                    }
                     _ = volume
                 } else {
-                    errors.append("could not mute the current audio output")
+                    state?.mutedApplied = true
+                    state?.usedVolumeFallback = false
+                    saveState()
+                    if !setMuted(true, device: AudioDeviceID(device)) {
+                        state?.usedVolumeFallback = true
+                        saveState()
+                        if let volume = state?.volumeScalar,
+                           setVolume(0, device: AudioDeviceID(device)) {
+                            _ = volume
+                        } else {
+                            state?.mutedApplied = false
+                            state?.usedVolumeFallback = false
+                            saveState()
+                            errors.append("could not mute the current audio output")
+                        }
+                    }
                 }
             }
         } else if state?.mutedApplied == true {
@@ -220,18 +259,15 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             RTLD_LAZY
         ) else { return }
         displayHandle = handle
-        getBrightness = unsafeBitCast(
-            dlsym(handle, "DisplayServicesGetBrightness"),
-            to: GetBrightness.self
-        )
-        setBrightnessFn = unsafeBitCast(
-            dlsym(handle, "DisplayServicesSetBrightness"),
-            to: SetBrightness.self
-        )
-        canChangeBrightness = unsafeBitCast(
-            dlsym(handle, "DisplayServicesCanChangeBrightness"),
-            to: CanChangeBrightness.self
-        )
+        if let symbol = dlsym(handle, "DisplayServicesGetBrightness") {
+            getBrightness = unsafeBitCast(symbol, to: GetBrightness.self)
+        }
+        if let symbol = dlsym(handle, "DisplayServicesSetBrightness") {
+            setBrightnessFn = unsafeBitCast(symbol, to: SetBrightness.self)
+        }
+        if let symbol = dlsym(handle, "DisplayServicesCanChangeBrightness") {
+            canChangeBrightness = unsafeBitCast(symbol, to: CanChangeBrightness.self)
+        }
     }
 
     private func builtInDisplay() -> CGDirectDisplayID? {
@@ -251,7 +287,9 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     private func currentBrightness() -> Float? {
         guard let display = builtInDisplay(), let getBrightness else { return nil }
         var value: Float = 0
-        guard getBrightness(display, &value) == 0, value.isFinite else { return nil }
+        guard getBrightness(display, &value) == 0,
+              value.isFinite,
+              value > 0.01 else { return nil }
         return value
     }
 
@@ -388,27 +426,7 @@ public final class LidFocusEffects: LidFocusEffectApplying {
 
     // MARK: - Crash recovery
 
-    /// Called by the watchdog every few seconds. Restores only when the app
-    /// that wrote the record is gone, so a live app is never fought.
-    @discardableResult
-    public func recoverIfOwnerGone() -> String? {
-        guard let data = try? Data(contentsOf: stateURL),
-              let saved = try? JSONDecoder().decode(Persisted.self, from: data) else {
-            return nil
-        }
-        if let boot = saved.ownerBootID, boot != SystemInfo.bootID {
-            state = saved
-        } else if let owner = saved.ownerPID, SystemInfo.processIsAlive(owner) {
-            return nil
-        } else {
-            state = saved
-        }
-        let error = restore()
-        if let error {
-            NSLog("LidAwake lid-focus restore failed: %@", error)
-        }
-        return error
-    }
+
 
     private func saveState() {
         guard let state else { return }

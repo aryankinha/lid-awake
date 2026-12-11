@@ -41,7 +41,7 @@ public final class LidFocusController {
         self.effects = effects
     }
 
-    public var isApplied: Bool { appliedSettings != nil }
+    public var isApplied: Bool { appliedSettings != nil || effects.isApplied }
 
     @discardableResult
     public func update(
@@ -50,11 +50,13 @@ public final class LidFocusController {
         lidStateKnown: Bool,
         lidClosed: Bool
     ) -> String? {
-        if !lidStateKnown {
+        let gate = settings.enabled && sessionActive
+        if gate, !lidStateKnown {
+            // Hold while the sensor is unknown; a gate-off still restores.
             return nil
         }
-        let shouldApply = settings.enabled &&
-            sessionActive &&
+        let shouldApply = gate &&
+            lidStateKnown &&
             lidClosed &&
             (settings.dimDisplay || settings.muteSpeakers)
 
@@ -64,7 +66,7 @@ public final class LidFocusController {
             return effects.apply(settings)
         }
 
-        guard appliedSettings != nil else { return nil }
+        guard isApplied else { return nil }
         let error = effects.restore()
         if error == nil {
             appliedSettings = nil
@@ -74,7 +76,7 @@ public final class LidFocusController {
 
     @discardableResult
     public func restore() -> String? {
-        guard appliedSettings != nil else { return nil }
+        guard isApplied else { return nil }
         let error = effects.restore()
         if error == nil {
             appliedSettings = nil
@@ -86,7 +88,7 @@ public final class LidFocusController {
     /// re-applied here, so a user brightness key is not fought.
     @discardableResult
     public func refresh() -> String? {
-        guard appliedSettings != nil else { return nil }
+        guard isApplied else { return nil }
         return effects.refresh()
     }
 }

@@ -905,10 +905,13 @@ final class AppModel: ObservableObject {
             if loaded != watchdogLoaded { watchdogLoaded = loaded }
             if watchdogHealthy { watchdogHealthy = false }
         }
-        if let error = lidFocus.refresh() {
+        let reading = monitor.snapshot()
+        updateLidFocus(using: reading)
+        if reading.lidClosed, controller.active != nil, lidFocusEnabled,
+           let error = lidFocus.refresh() {
             store.appendLog("LIDFOCUS refresh error=\(error)")
         }
-        refresh()
+        refresh(using: reading)
     }
 
     private func refresh(using reading: SystemSnapshot? = nil) {
