@@ -168,7 +168,7 @@
         ]
       },
       "evidence": [
-        "177 tests pass (165 core + 12 app)",
+        "191 tests pass (179 core + 12 app)",
         "core logic excluding hardware/UI adapters ~92.6% line coverage",
         "all linked core 73.38% line coverage",
         "zero open critical/high findings (see audit/findings.jsonl)",
@@ -183,5 +183,24 @@
         "test coverage is 7 because UI/AppModel/installer adapters remain untested"
       ]
     }
+  },
+  "lid_focus": {
+    "pre_implementation": 4.0,
+    "iterations": 2,
+    "final": 8.0,
+    "dimensions": {
+      "safety": 7,
+      "restore_reliability": 9,
+      "ux": 8,
+      "testability": 8,
+      "scope": 8
+    },
+    "evidence": "audit/reports/lid-focus-final-score.md",
+    "residual": [
+      "global mute silences alarms/calls by explicit user request",
+      "external displays not dimmed",
+      "real hardware restore unverified",
+      "1.3.0 install pending active session"
+    ]
   }
 }

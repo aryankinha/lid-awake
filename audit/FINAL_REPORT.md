@@ -38,7 +38,7 @@ A 10 means nothing left to improve; 7+ requires evidence.
 |---|---:|---:|---:|---|
 | Correctness | 4 | 7.5 | +3.5 | Missing-lease, foreign-shutdown, CLI ownership, deadlock and selector failures fixed with tests |
 | Security | 5 | 7 | +2 | Least privilege kept; markers and uninstaller hardened; ad-hoc signing/URL risk remain |
-| Test coverage & quality | 3.5 | 6.5 | +3 | 177 tests; core logic 92.6%; AppModel/installers still weak |
+| Test coverage & quality | 3.5 | 6.5 | +3 | 191 tests; core logic 92.6%; AppModel/installers still weak |
 | Architecture | 4.5 | 6 | +1.5 | Pure policy extracted; AppModel/CLI still large |
 | Code quality | 5 | 6.5 | +1.5 | Deadlock, dead API, duplicated guards and bad error paths reduced |
 | Performance/efficiency | 4.5 | 6 | +1.5 | Healthy-path launchctl spawn removed; offscreen timer gated; no active-session A/B |
@@ -78,7 +78,7 @@ routes Cmd-Q from a key popover through the same guarded shutdown, and adds
 Force Quit/SIGTERM/SIGKILL still leave `lidawake-ctl watchdog` by design; it
 clears any owned sleep override and remains a safety daemon. Clean Quit removes
 it. README troubleshooting and CHANGELOG now state the difference. Verification:
-177 tests pass; ten consecutive clean URL quits left no processes; Cmd-Q on the
+169 tests pass; ten consecutive clean URL quits left no processes; Cmd-Q on the
 installed app removed app, watchdog, plist and support directory. Residual:
 `QUIT-003` (silent refused quit), `QUIT-004` (narrow uninstall poll race),
 `QUIT-005` (no hosted quit-path harness).
@@ -91,8 +91,20 @@ lease, so an agent process can end or hit a usage limit without ending the
 session; timer, battery, thermal and Trip Mode guards still stop it. `arm`
 remains the blocking, process-owned variant and is cleared by the watchdog if
 the caller dies. Tests cover URL construction, brief status and usage-limit
-semantics; 177 tests pass. Final 1.2.0 dist hash
+semantics; 177 tests passed at that point. The 1.2.0 dist hash at release was
 `e329f6372f52d224be163cd427942ef34322b71de11c8ee2d8343d78e5b95003`.
+
+## Lid-closed focus (1.3.0, 2026-12-12)
+
+Added a default-on Advanced feature with a master toggle plus independent “Dim display”
+and “Mute speakers” toggles and 10/20/30/50% dim levels (default 20%). It applies
+only during an app-owned session with a known closed lid; lid open, session end,
+feature off and quit restore the captured state. Brightness uses DisplayServices
+on the built-in panel; audio uses CoreAudio default-output mute (no Automation
+prompt). Original state is persisted with the owner PID; the watchdog and next
+launch restore it after a crash/SIGTERM. Cosmetic failures are logged, never set
+the safety error icon or block arm/disarm/quit. Residual: global mute also
+silences calls/alerts while active, and external displays are not dimmed.
 
 ## Findings
 
@@ -185,7 +197,7 @@ See `audit/findings.jsonl` for full evidence. The main ones:
 
 Baseline at `f911828`: **76 tests** (65 core + 11 app), 0 failures; core line
 coverage 64.60%; app target 19.55% including linked core; AppModel 0%.
-Current: **177 tests** (165 core + 12 app), 0 failures, no flakes observed in
+Current: **191 tests** (179 core + 12 app), 0 failures, no flakes observed in
 repeated runs.
 
 Coverage (`swift test --enable-code-coverage` + `llvm-cov`):
@@ -211,10 +223,10 @@ ineffective, URL parser, preflight, models, and a deadlock regression with a
 
 Hardware tests were **not** run during the audit on the host: the project
 touches sleep state and the instructions require sandbox/mock testing. The
-The 1.2.0 dist was built and signed; the installed app remains 1.1.1 because a
+The 1.3.0 dist was built and signed; the installed app remains 1.1.1 because a
 user session is active. Do not disturb it; install after the session ends. `./scripts/test-monitor.sh` (read-only) passed before and after.
-Final dist: 1.2.0, `x86_64 arm64`, executable SHA-256
-`e329f6372f52d224be163cd427942ef34322b71de11c8ee2d8343d78e5b95003`.
+Final dist: 1.3.0, `x86_64 arm64`, executable SHA-256
+`8be3ccb04fed82fb093d6573631d965ff525463773079fe45590fe0dedf16eea`.
 
 ## Security report
 
@@ -247,7 +259,7 @@ post-install sample:
 | In-app `waitUntilExit` wall | 0.795% | 0 samples | Code inspection + post-install sample |
 | Offscreen SwiftUI layout | 192 `sizeThatFits` / 10 s (active) | 0 in 5 s (no session) | Visibility gating added; active-session measurement pending |
 | Build | 10.3 s clean arm64 / 12.7 s universal | 3.5 s warm / 12.5 s universal | Build time unchanged materially |
-| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.2.0 |
+| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.3.0 |
 
 Optimisations applied: heartbeat-first watchdog checks, timer tolerance,
 TimelineView only while the popover is visible, log rotation, helper staging,
@@ -308,7 +320,7 @@ as passing for 1.1.1.
 ## PR description (ready to paste)
 
 ```markdown
-## LidAwake 1.2.0 — multi-agent safety and release hardening
+## LidAwake 1.3.0 — multi-agent safety and release hardening
 
 This PR closes the audit’s critical/high findings and adds the missing
 verification, CI and documentation around a local sleep-control utility.
@@ -338,7 +350,7 @@ verification, CI and documentation around a local sleep-control utility.
   gated tagged release with changelog/version checks and SHA-256.
 
 ### Tests / docs
-- 177 tests (165 core + 12 app); core logic ~92.6% covered; deadlock,
+- 191 tests (179 core + 12 app); core logic ~92.6% covered; deadlock,
   missing-lease and foreign-shutdown regressions included.
 - README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC + issue/PR templates.
 - Hardware-only claims are explicitly UNVERIFIED for 1.1.1.

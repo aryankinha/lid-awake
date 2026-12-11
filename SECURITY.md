@@ -41,6 +41,11 @@ no guaranteed response time.
 - Boot-scoped `clamshell-owned` and `pmset-owned` markers are written before
   the corresponding mechanism is armed. They let recovery clear an orphaned
   override without guessing about external state.
+- Lid-closed focus uses the private DisplayServices brightness API on the
+  built-in display and CoreAudio mute on the default output. It needs no
+  Automation or Accessibility permission. The mute is global and also silences
+  calls, alarms and system alerts while active; it is restored from a persisted
+  record on lid open, session end, quit, crash recovery or next launch.
 
 Residual risk: any process already running as the user can call the same private
 selector and keep the lid-close sleep override set, or write the user-owned

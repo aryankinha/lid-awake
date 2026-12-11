@@ -4,6 +4,28 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-12
+
+### Added
+
+- Lid-closed focus in Advanced Settings: master toggle plus independent
+  “Dim display” and “Mute speakers” toggles, all on by default. Dim level is
+  selectable at 10/20/30/50% (default 20%).
+- While an app-owned session is active and the lid is closed, LidAwake dims the
+  built-in display and mutes the current default audio output. It restores the
+  captured brightness/mute when the lid opens, the session ends, the feature is
+  toggled off, or the app quits.
+- Original brightness/audio state is persisted with the owning PID. The
+  watchdog and the next app launch restore it if the app crashes or is killed.
+
+### Notes
+
+- “Mute speakers” mutes the current default output, including media, calls and
+  system alert sounds. Use the separate toggles if you only want dimming.
+- Brightness uses the private DisplayServices framework on the built-in panel;
+  external displays are not dimmed. The app does not prompt for Automation or
+  Accessibility access for audio.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

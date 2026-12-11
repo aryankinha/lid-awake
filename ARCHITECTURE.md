@@ -19,6 +19,8 @@
 │    │    ├─ ClamshellSelector (IOKit selector 12)            │
 │    │    └─ PmsetController (optional fallback)              │
 │    ├─ IOKitSystemMonitor (truthful state)                   │
+│    ├─ LidFocusController (dim/mute while lid closed)        │
+│    │    └─ LidFocusEffects (DisplayServices + CoreAudio)    │
 │    ├─ FileLeaseStore (lease, health, ownership markers)     │
 │    ├─ WatchdogInstaller (user LaunchAgent)                  │
 │    ├─ LoginItemInstaller (user LaunchAgent)                 │
@@ -175,6 +177,8 @@ idempotent and prints exactly what it installs.
 | App crash/force-quit | Watchdog clears within ~20 s |
 | Lease/support directory disappears | Active disarm restores sleep; on failure it recreates a stopping lease |
 | Corrupt lease + external `SleepDisabled` | Leaves the external flag alone; reports it in the UI |
+| Lid focus apply/restore failure | Best effort; never blocks arm/disarm/quit; original state remains persisted for retry |
+| App crash with lid-closed focus active | Watchdog restores when the recorded owner PID is gone; next launch also retries |
 | Watchdog crash | launchd restarts; heartbeat updates |
 | Corrupt lease | Watchdog clears selector |
 | Battery unreadable on battery | App disarms (fail safe) |
