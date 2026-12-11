@@ -17,6 +17,7 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         var mutedApplied: Bool
         var usedVolumeFallback: Bool
         var ownerPID: Int32?
+        var ownerBootID: String?
     }
 
     private typealias GetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
@@ -53,26 +54,40 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 dimmed: false,
                 mutedApplied: false,
                 usedVolumeFallback: false,
-                ownerPID: getpid()
+                ownerPID: getpid(),
+                ownerBootID: SystemInfo.bootID
             )
         }
 
+        // Capture both originals and persist them before changing hardware.
+        // A crash between the write and the set can then be restored.
+        if settings.dimDisplay, state?.brightness == nil {
+            state?.brightness = currentBrightness()
+        }
+        if settings.muteSpeakers, state?.audioDevice == nil {
+            state?.audioDevice = defaultOutputDevice()
+            if let device = state?.audioDevice {
+                let audio = readAudio(device: AudioDeviceID(device))
+                state?.muted = audio.muted
+                state?.volumeScalar = audio.volume
+            }
+        }
+        saveState()
+
         if settings.dimDisplay {
             if state?.brightness == nil {
-                state?.brightness = currentBrightness()
-            }
-            if let original = state?.brightness {
-                if setBrightness(to: settings.dimPercent) {
-                    state?.dimmed = true
-                } else {
-                    errors.append("could not dim the built-in display")
-                }
-                _ = original
+                state?.dimmed = false
+            } else if setBrightness(to: settings.dimPercent) {
+                state?.dimmed = true
+            } else {
+                state?.dimmed = false
+                errors.append("could not dim the built-in display")
             }
         } else if state?.dimmed == true {
             if let original = state?.brightness, setBrightness(to: original) {
                 state?.dimmed = false
             } else {
+                state?.dimmed = false
                 errors.append("could not restore display brightness")
             }
         }
@@ -87,23 +102,32 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 // Restore the old device before muting the new one.
                 _ = restoreAudio()
                 state?.mutedApplied = false
-                state?.audioDevice = nil
+                state?.audioDevice = currentDevice
                 state?.muted = nil
                 state?.volumeScalar = nil
+                let audio = readAudio(device: currentDevice)
+                state?.muted = audio.muted
+                state?.volumeScalar = audio.volume
             }
-            if state?.audioDevice == nil {
-                state?.audioDevice = currentDevice
-                if let device = currentDevice {
-                    let audio = readAudio(device: device)
-                    state?.muted = audio.muted
-                    state?.volumeScalar = audio.volume
-                }
-            }
-            if state?.mutedApplied == false, let device = state?.audioDevice {
-                if setMuted(true, device: AudioDeviceID(device)) {
+            if state?.muted == nil, state?.volumeScalar == nil,
+               state?.mutedApplied == false {
+                errors.append("could not read the current audio output")
+            } else if state?.mutedApplied == false, let device = state?.audioDevice {
+                if state?.muted == nil, let volume = state?.volumeScalar {
+                    // We cannot verify the original mute state; use the known
+                    // volume so restore has a verifiable value.
+                    if setVolume(0, device: AudioDeviceID(device)) {
+                        state?.mutedApplied = true
+                        state?.usedVolumeFallback = true
+                        _ = volume
+                    } else {
+                        errors.append("could not mute the current audio output")
+                    }
+                } else if setMuted(true, device: AudioDeviceID(device)) {
                     state?.mutedApplied = true
                     state?.usedVolumeFallback = false
-                } else if let volume = state?.volumeScalar, setVolume(0, device: AudioDeviceID(device)) {
+                } else if let volume = state?.volumeScalar,
+                          setVolume(0, device: AudioDeviceID(device)) {
                     state?.mutedApplied = true
                     state?.usedVolumeFallback = true
                     _ = volume
@@ -137,7 +161,11 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         state?.volumeScalar = audio.volume
 
         var error: String?
-        if setMuted(true, device: current) {
+        if state?.muted == nil, let volume = state?.volumeScalar,
+           setVolume(0, device: current) {
+            state?.usedVolumeFallback = true
+            _ = volume
+        } else if setMuted(true, device: current) {
             state?.usedVolumeFallback = false
         } else if let volume = state?.volumeScalar, setVolume(0, device: current) {
             state?.usedVolumeFallback = true
@@ -154,10 +182,15 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         var errors: [String] = []
 
         if current.dimmed {
-            if let original = current.brightness, setBrightness(to: original) {
-                current.dimmed = false
+            if let original = current.brightness {
+                if setBrightness(to: original) {
+                    current.dimmed = false
+                } else {
+                    errors.append("could not restore display brightness")
+                }
             } else {
-                errors.append("could not restore display brightness")
+                // No captured original means dimming never succeeded.
+                current.dimmed = false
             }
         }
 
@@ -291,10 +324,16 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         guard let current = state, let device = current.audioDevice else { return true }
         let audioDevice = AudioDeviceID(device)
         if current.usedVolumeFallback {
-            return setVolume(current.volumeScalar ?? 1, device: audioDevice) &&
-                setMuted(current.muted ?? false, device: audioDevice)
+            // Mute was unsupported, so restoring volume is the only verifiable
+            // operation; do not fail forever on a second unsupported setMute.
+            guard let volume = current.volumeScalar else { return true }
+            return setVolume(volume, device: audioDevice)
         }
-        return setMuted(current.muted ?? false, device: audioDevice)
+        guard let muted = current.muted else {
+            // The original mute state was unreadable; do not guess and unmute.
+            return true
+        }
+        return setMuted(muted, device: audioDevice)
     }
 
     private func getUInt32(
@@ -357,10 +396,13 @@ public final class LidFocusEffects: LidFocusEffectApplying {
               let saved = try? JSONDecoder().decode(Persisted.self, from: data) else {
             return nil
         }
-        if let owner = saved.ownerPID, SystemInfo.processIsAlive(owner) {
+        if let boot = saved.ownerBootID, boot != SystemInfo.bootID {
+            state = saved
+        } else if let owner = saved.ownerPID, SystemInfo.processIsAlive(owner) {
             return nil
+        } else {
+            state = saved
         }
-        state = saved
         let error = restore()
         if let error {
             NSLog("LidAwake lid-focus restore failed: %@", error)

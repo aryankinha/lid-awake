@@ -584,6 +584,7 @@ final class AppModel: ObservableObject {
             // trap the user in a running app because an audio API is busy.
             NSLog("LidAwake lid-focus restore failed during quit: %@", error)
         }
+        let focusPending = lidFocus.isApplied
         caffeinate.stop()
         guard clean else { return true }
 
@@ -595,7 +596,9 @@ final class AppModel: ObservableObject {
         leaseTimer?.invalidate()
         uiTimer = nil
         leaseTimer = nil
-        store.clearAll()
+        if !focusPending {
+            store.clearAll()
+        }
         return true
     }
 
