@@ -20,7 +20,7 @@
 │    │    └─ PmsetController (optional fallback)              │
 │    ├─ IOKitSystemMonitor (truthful state)                   │
 │    ├─ LidFocusController (dim/stop-audio while lid closed)  │
-│    │    └─ LidFocusEffects (DisplayServices + audio SIGSTOP)│
+│    │    └─ LidFocusEffects (DisplayServices + pause/freeze) │
 │    ├─ FileLeaseStore (lease, health, ownership markers)     │
 │    ├─ WatchdogInstaller (user LaunchAgent)                  │
 │    ├─ LoginItemInstaller (user LaunchAgent)                 │

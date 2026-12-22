@@ -38,7 +38,7 @@ A 10 means nothing left to improve; 7+ requires evidence.
 |---|---:|---:|---:|---|
 | Correctness | 4 | 7.5 | +3.5 | Missing-lease, foreign-shutdown, CLI ownership, deadlock and selector failures fixed with tests |
 | Security | 5 | 7 | +2 | Least privilege kept; markers and uninstaller hardened; ad-hoc signing/URL risk remain |
-| Test coverage & quality | 3.5 | 6.5 | +3 | 200 tests; core logic 92.6%; AppModel/installers still weak |
+| Test coverage & quality | 3.5 | 6.5 | +3 | 201 tests; core logic 92.6%; AppModel/installers still weak |
 | Architecture | 4.5 | 6 | +1.5 | Pure policy extracted; AppModel/CLI still large |
 | Code quality | 5 | 6.5 | +1.5 | Deadlock, dead API, duplicated guards and bad error paths reduced |
 | Performance/efficiency | 4.5 | 6 | +1.5 | Healthy-path launchctl spawn removed; offscreen timer gated; no active-session A/B |
@@ -110,9 +110,9 @@ pre-score 4/10, post-implementation 7/10, final after two fix iterations 8/10
 
 ## Findings
 
-`audit/findings.jsonl` contains **179** deduplicated findings:
-**95 fixed, 64 open, 15 wontfix, 5 disputed**. Severity: 1 critical, 29 high,
-71 medium, 65 low, 13 info. **Zero open critical/high findings.** The remaining
+`audit/findings.jsonl` contains **181** deduplicated findings:
+**96 fixed, 65 open, 15 wontfix, 5 disputed**. Severity: 1 critical, 29 high,
+72 medium, 66 low, 13 info. **Zero open critical/high findings.** The remaining
 open items are medium/low and listed in the roadmap.
 
 ### Fixed (highest impact)
@@ -199,7 +199,7 @@ See `audit/findings.jsonl` for full evidence. The main ones:
 
 Baseline at `f911828`: **76 tests** (65 core + 11 app), 0 failures; core line
 coverage 64.60%; app target 19.55% including linked core; AppModel 0%.
-Current: **200 tests** (188 core + 12 app), 0 failures, no flakes observed in
+Current: **201 tests** (189 core + 12 app), 0 failures, no flakes observed in
 repeated runs.
 
 Coverage (`swift test --enable-code-coverage` + `llvm-cov`):
@@ -228,8 +228,8 @@ touches sleep state and the instructions require sandbox/mock testing. The
 The 1.4.0 dist was built, signed and installed after a clean quit of 1.3.0; the
 installed executable hash matches `dist`. `./scripts/test-monitor.sh`
 (read-only) passed before and after.
-Installed: 1.4.0, `x86_64 arm64`, executable SHA-256
-`b38a4e7938833091454665e3b26817609f89aecd169aab265c7d2a0e41117986`.
+Installed: 1.4.1, `x86_64 arm64`, executable SHA-256
+`8dc38d1bd3abb64e6b369669ef6dd8c23de008864aa059293664382c98a9f1aa`.
 
 ## Security report
 
@@ -262,7 +262,7 @@ post-install sample:
 | In-app `waitUntilExit` wall | 0.795% | 0 samples | Code inspection + post-install sample |
 | Offscreen SwiftUI layout | 192 `sizeThatFits` / 10 s (active) | 0 in 5 s (no session) | Visibility gating added; active-session measurement pending |
 | Build | 10.3 s clean arm64 / 12.7 s universal | 3.5 s warm / 12.5 s universal | Build time unchanged materially |
-| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.4.0 |
+| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.4.1 |
 
 Optimisations applied: heartbeat-first watchdog checks, timer tolerance,
 TimelineView only while the popover is visible, log rotation, helper staging,
@@ -287,9 +287,9 @@ as passing for 1.3.0.
 
 ## Prioritised roadmap
 
-### P0 — before calling 1.4.0 production-ready
+### P0 — before calling 1.4.1 production-ready
 
-1. Run the full hardware matrix on 1.4.0: lid-close, Trip Mode, timer, CLI,
+1. Run the full hardware matrix on 1.4.1: lid-close, Trip Mode, timer, CLI,
    app SIGKILL, clean quit, uninstall while armed.
 2. Test low-battery and thermal cutoffs, plus logout/login-window and FileVault.
 3. Install/remove the optional admin fallback and verify boot reset.
@@ -323,7 +323,7 @@ as passing for 1.3.0.
 ## PR description (ready to paste)
 
 ```markdown
-## LidAwake 1.4.0 — multi-agent safety and release hardening
+## LidAwake 1.4.1 — multi-agent safety and release hardening
 
 This PR closes the audit’s critical/high findings and adds the missing
 verification, CI and documentation around a local sleep-control utility.
@@ -353,7 +353,7 @@ verification, CI and documentation around a local sleep-control utility.
   gated tagged release with changelog/version checks and SHA-256.
 
 ### Tests / docs
-- 200 tests (188 core + 12 app); core logic ~92.6% covered; deadlock,
+- 201 tests (189 core + 12 app); core logic ~92.6% covered; deadlock,
   missing-lease and foreign-shutdown regressions included.
 - README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC + issue/PR templates.
 - Hardware-only claims are explicitly UNVERIFIED except the verified SIGSTOP/SIGCONT probe for 1.4.0. Lid-close end-to-end remains hardware-only.

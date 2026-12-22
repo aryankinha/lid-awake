@@ -4,6 +4,18 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-22
+
+### Fixed
+
+- Freezing/resuming audio processes no longer pops through the speakers:
+  output is muted before freezing and restored after unfrozen processes settle.
+- Lid-closed focus no longer auto-resumes playback. Music, Spotify and VLC are
+  paused (only when actually playing) before their processes are frozen, and
+  restore never sends a play command — press play in the app yourself.
+  Browser playback still resumes when unfrozen (no reliable pause API is
+  available to this app; MediaRemote is denied by `mediaremoted`).
+
 ## [1.4.0] - 2026-12-22
 
 ### Changed

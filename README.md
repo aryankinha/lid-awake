@@ -76,18 +76,22 @@ built-in display and **stop audio playback instead of just muting it**, so apps
 stop decoding audio and stop draining battery. Both are on by default:
 
 - **Dim display** — selectable 10%, 20%, 30% or 50%; default 20%.
-- **Stop audio playback** — freezes processes that are actively playing output
-  audio (for example a browser's audio service or a music app) while the lid is
-  closed. Apps that are also using the microphone (calls, meetings, VoiceOver
-  input) are left alone, and system processes are never touched. Turn this off
-  if you need audio to keep playing with the lid closed.
+- **Stop audio playback** — briefly silences the output (so freezing does not
+  pop through the speakers), pauses Music/Spotify/VLC if they are playing, then
+  freezes processes that are actively playing output audio (for example a
+  browser's audio service) while the lid is closed. Apps that are also using the
+  microphone (calls, meetings) are left alone, and system processes are never
+  touched. Turn this off if you need audio to keep playing with the lid closed.
 
-Stopped apps resume when the lid opens, the session ends, the feature is toggled
-off, or the app quits. The original brightness is restored at the same time. A
-persisted state record (with process identity checks) lets the watchdog or the
-next launch resume everything after a crash or force quit. External displays
-are not dimmed. See [AGENT_USAGE.md](AGENT_USAGE.md) for the agent status
-fields.
+When the lid opens, the session ends, the feature is toggled off, or the app
+quits, frozen apps are unfrozen and the original brightness/volume are restored.
+Playback is **never auto-resumed**: Music, Spotify and VLC stay paused for you
+to press play yourself. Browser tabs have no reliable pause API for this app, so
+a browser that was playing resumes when it is unfrozen — pause the tab yourself
+if you do not want that. A persisted state record (with process identity checks)
+lets the watchdog or the next launch restore everything after a crash or force
+quit. External displays are not dimmed. See [AGENT_USAGE.md](AGENT_USAGE.md) for
+the agent status fields.
 
 Keep the MacBook on a hard, ventilated surface while it runs with the lid
 closed. Do not put an awake Mac in a bag.
