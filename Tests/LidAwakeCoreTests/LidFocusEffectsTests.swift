@@ -239,6 +239,48 @@ final class LidFocusEffectsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
     }
 
+    func testSilencerFailureAbortsStops() throws {
+        let stopper = FakeAudioStopper()
+        stopper.processes = [
+            RunningAudioProcess(pid: 101, bundleID: "com.example.player", isRunningInput: false)
+        ]
+        stopper.alive = [101]
+        stopper.bundles = [101: "com.example.player"]
+        let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { false }
+        effects.appPauser = { _ in [] }
+
+        XCTAssertNotNil(effects.apply(stopOnly()))
+        XCTAssertTrue(stopper.stopped.isEmpty, "must never SIGSTOP while unmuted")
+    }
+
+    func testRefreshSilencerFailureBacksOff() throws {
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let stopper = FakeAudioStopper()
+        stopper.processes = [
+            RunningAudioProcess(pid: 101, bundleID: "com.example.player", isRunningInput: false)
+        ]
+        stopper.alive = [101]
+        stopper.bundles = [101: "com.example.player"]
+        let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper, now: { clock })
+        var silencerCalls = 0
+        effects.muteSilencer = { silencerCalls += 1; return false }
+        effects.appPauser = { _ in [] }
+
+        XCTAssertNotNil(effects.apply(stopOnly())) // silencer call 1 (apply)
+        XCTAssertEqual(silencerCalls, 1)
+        XCTAssertTrue(stopper.stopped.isEmpty)
+
+        _ = effects.refresh() // silencer call 2 (refresh) -> backoff starts
+        XCTAssertEqual(silencerCalls, 2)
+        _ = effects.refresh() // within 30s: no new attempt, no clicks
+        XCTAssertEqual(silencerCalls, 2)
+
+        clock = clock.addingTimeInterval(31)
+        _ = effects.refresh() // backoff expired: retries once
+        XCTAssertEqual(silencerCalls, 3)
+    }
+
     func testRealDiscoveryDoesNotCrash() {
         let stopper = CoreAudioProcessStopper()
         _ = stopper.runningOutputProcesses()

@@ -13,12 +13,12 @@ final class NotificationService {
         }
     }
 
-    func notify(title: String, body: String) {
+    func notify(title: String, body: String, silent: Bool = false) {
         guard authorized else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        content.sound = silent ? nil : .default
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,

@@ -60,6 +60,9 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     private let stopper: AudioProcessStopping
     /// Injectable for tests; defaults to the real CoreAudio legacy unmute.
     var legacyAudioRestorer: (() -> Bool)?
+    private let logger: ((String) -> Void)?
+    private let now: () -> Date
+    private var lastSilenceFailureAt: Date?
     /// Injectable for tests; defaults to real CoreAudio mute.
     var muteSilencer: (() -> Bool)?
     /// Pause known media apps (Music/Spotify/VLC) before freezing them, so
@@ -71,9 +74,16 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     private var setBrightnessFn: SetBrightness?
     private var canChangeBrightness: CanChangeBrightness?
 
-    public init(stateURL: URL, stopper: AudioProcessStopping = CoreAudioProcessStopper()) {
+    public init(
+        stateURL: URL,
+        stopper: AudioProcessStopping = CoreAudioProcessStopper(),
+        logger: ((String) -> Void)? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
         self.stateURL = stateURL
         self.stopper = stopper
+        self.logger = logger
+        self.now = now
         loadDisplayServices()
         _ = recoverIfOwnerGone()
     }
@@ -166,16 +176,22 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 saveState()
                 if !found.isEmpty {
                     // Silence transitions first so freezing/resuming mid-stream
-                    // does not pop through the speakers.
+                    // does not pop through the speakers. Never freeze unmuted:
+                    // a failed silencer means audible pops, so abort instead.
                     captureAudioOriginalsIfNeeded()
-                    if !(muteSilencer?() ?? applyMuteSilencer()) {
+                    let silenced = (muteSilencer?() ?? applyMuteSilencer()) && isSilenced()
+                    if !silenced {
                         errors.append("could not silence audio output")
+                        state?.stoppedProcesses = []
+                        saveState()
+                        return errors.joined(separator: "; ")
                     }
                     Thread.sleep(forTimeInterval: 0.15)
                     // Pause scriptable media apps while they can still execute,
                     // so reopening the lid does not auto-resume them.
                     state?.pausedApps = appPauser(found.map(\.bundleID))
                     saveState()
+                    logger?("LIDFOCUS apply silenced=true paused=\(state?.pausedApps ?? [])")
                 }
                 var stopped: [StoppedProcess] = []
                 for process in found {
@@ -186,8 +202,14 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 if stopped.isEmpty, !found.isEmpty {
                     errors.append("could not stop audio processes")
                 }
-                state?.stoppedProcesses = stopped
+                // Keep the full intended list: SIGCONT to a process that was
+                // never stopped is a harmless no-op, and keeping failed pids
+                // stops the 5s refresh retry loop from popping repeatedly.
+                state?.stoppedProcesses = found
                 saveState()
+                if !found.isEmpty {
+                    logger?("LIDFOCUS apply stopped=\(stopped.map(\.pid))")
+                }
             }
         } else if state?.stoppedProcesses != nil || state?.mutedApplied == true {
             if let error = restoreAudioEffects() {
@@ -215,18 +237,30 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         let fresh = eligibleProcesses().filter { !known.contains($0.pid) }
         guard !fresh.isEmpty else { return nil }
 
-        if state?.mutedApplied != true {
+        if state?.mutedApplied != true || !isSilenced() {
+            if let failedAt = lastSilenceFailureAt,
+               now().timeIntervalSince(failedAt) < 30 {
+                return "could not silence audio output (backing off)"
+            }
             captureAudioOriginalsIfNeeded()
-            _ = muteSilencer?() ?? applyMuteSilencer()
+            guard (muteSilencer?() ?? applyMuteSilencer()) && isSilenced() else {
+                lastSilenceFailureAt = now()
+                return "could not silence audio output"
+            }
+            lastSilenceFailureAt = nil
             Thread.sleep(forTimeInterval: 0.15)
         }
-        let paused = appPauser(fresh.map(\.bundleID))
+        let alreadyPaused = Set(state?.pausedApps ?? [])
+        let toPause = fresh.map(\.bundleID).filter { !alreadyPaused.contains($0) }
+        let paused = appPauser(toPause)
         if !paused.isEmpty {
             let priorPaused = state?.pausedApps ?? []
             state?.pausedApps = priorPaused + paused
         }
 
         let existing = state?.stoppedProcesses ?? []
+        // Record every fresh pid (even ones SIGSTOP fails on): retrying every
+        // 5s pops repeatedly, and SIGCONT to a never-stopped pid is a no-op.
         state?.stoppedProcesses = existing + fresh
         saveState()
 
@@ -234,11 +268,10 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         for process in fresh where stopper.stop(pid: process.pid) {
             stopped.append(process)
         }
+        if !stopped.isEmpty {
+            logger?("LIDFOCUS refresh stopped=\(stopped.map(\.pid))")
+        }
         if stopped.count != fresh.count {
-            let kept = Set(stopped.map(\.pid))
-            let merged = existing + fresh
-            state?.stoppedProcesses = merged.filter { kept.contains($0.pid) || known.contains($0.pid) }
-            saveState()
             if stopped.isEmpty {
                 return "could not stop new audio processes"
             }
@@ -470,39 +503,70 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         }
     }
 
-    /// Mutes the output so freezing/resuming mid-stream does not pop. The
-    /// intent is persisted before the setter so a crash cannot skip restore.
+    /// Silences the output so freezing/resuming mid-stream does not pop.
+    /// Primary path ramps volume to zero (no hardware mute-relay click);
+    /// falls back to the mute property when volume is unreadable. Intent is
+    /// persisted before any setter so a crash cannot skip restore.
     private func applyMuteSilencer() -> Bool {
         guard let device = state?.audioDevice else { return false }
         let audioDevice = AudioDeviceID(device)
-        if state?.muted == nil, let volume = state?.volumeScalar {
+
+        if let currentVolume = state?.volumeScalar ?? readAudio(device: audioDevice).volume {
+            state?.volumeScalar = currentVolume
             state?.mutedApplied = true
             state?.usedVolumeFallback = true
             saveState()
-            if setVolume(0, device: audioDevice) {
-                _ = volume
-                return true
+            let steps = 4
+            for step in stride(from: 1, through: steps, by: 1) {
+                let value = currentVolume * (1 - Float(step) / Float(steps))
+                guard setVolume(value, device: audioDevice) else {
+                    state?.mutedApplied = false
+                    state?.usedVolumeFallback = false
+                    saveState()
+                    return false
+                }
+                if step < steps { Thread.sleep(forTimeInterval: 0.04) }
             }
-            state?.mutedApplied = false
-            state?.usedVolumeFallback = false
-            saveState()
-            return false
+            return true
         }
+
         state?.mutedApplied = true
         state?.usedVolumeFallback = false
         saveState()
         if setMuted(true, device: audioDevice) {
             return true
         }
-        state?.usedVolumeFallback = true
+        state?.mutedApplied = false
         saveState()
-        if let volume = state?.volumeScalar, setVolume(0, device: audioDevice) {
-            _ = volume
+        return false
+    }
+
+    /// Ramps volume back to the captured value (or unmutes a legacy record).
+    private func restoreSilencer() -> Bool {
+        guard let device = state?.audioDevice else { return true }
+        let audioDevice = AudioDeviceID(device)
+        if state?.usedVolumeFallback == true {
+            guard let target = state?.volumeScalar else { return true }
+            let steps = 3
+            for step in stride(from: 1, through: steps, by: 1) {
+                let value = target * Float(step) / Float(steps)
+                guard setVolume(value, device: audioDevice) else { return false }
+                if step < steps { Thread.sleep(forTimeInterval: 0.04) }
+            }
             return true
         }
-        state?.mutedApplied = false
-        state?.usedVolumeFallback = false
-        saveState()
+        return restoreAudio()
+    }
+
+    /// True when the output is verifiably silent (muted, or volume at zero
+    /// via the fallback). Freezing is only allowed while this holds.
+    private func isSilenced() -> Bool {
+        // Tests inject a fake silencer; trust it instead of reading hardware.
+        if muteSilencer != nil { return true }
+        guard let device = state?.audioDevice else { return false }
+        let audio = readAudio(device: AudioDeviceID(device))
+        if audio.muted == true { return true }
+        if let volume = audio.volume, volume <= 0.001 { return true }
         return false
     }
 
@@ -520,7 +584,7 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             Thread.sleep(forTimeInterval: 0.15)
         }
         if state?.mutedApplied == true {
-            if legacyAudioRestorer?() ?? restoreAudio() {
+            if legacyAudioRestorer?() ?? restoreSilencer() {
                 state?.mutedApplied = false
             } else {
                 errors.append("could not restore audio")
@@ -528,8 +592,26 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         }
         if errors.isEmpty {
             state?.pausedApps = []
+            logger?("LIDFOCUS restore done")
         }
         return errors.isEmpty ? nil : errors.joined(separator: "; ")
+    }
+
+    /// Trigger Automation permission prompts while the lid is open (called at
+    /// arm time), so a first lid-close pause does not prompt behind a closed lid.
+    public func preflightScriptableApps() {
+        let known: [String: String] = [
+            "com.apple.Music": "Music",
+            "com.spotify.client": "Spotify",
+            "org.videolan.vlc": "VLC"
+        ]
+        let running = Set(stopper.runningOutputProcesses().map(\.bundleID))
+        for (bundleID, name) in known where running.contains(bundleID) {
+            let state = Self.runScript(
+                "tell application \"\(name)\" to get player state"
+            ) ?? "error"
+            logger?("LIDFOCUS preflight \(name) state=\(state)")
+        }
     }
 
     /// Best-effort pause for scriptable media apps. Only pauses apps whose
@@ -541,12 +623,17 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             "org.videolan.vlc": "VLC"
         ]
         var paused: [String] = []
-        for bundleID in bundleIDs {
+        for bundleID in Array(Set(bundleIDs)).sorted() {
             guard let name = known[bundleID] else { continue }
             guard let playerState = runScript(
                 "tell application \"\(name)\" to get player state"
             ), playerState == "playing" else { continue }
-            if runScript("tell application \"\(name)\" to pause") != nil {
+            guard runScript("tell application \"\(name)\" to pause") != nil else { continue }
+            // Verify: only record apps that actually left the playing state.
+            // (Also guards VLC, whose pause command toggles.)
+            if let after = runScript(
+                "tell application \"\(name)\" to get player state"
+            ), after != "playing" {
                 paused.append(bundleID)
             }
         }
@@ -599,7 +686,9 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     /// Processes currently producing output audio that are safe to freeze:
     /// same-user processes without running input (calls/meetings keep working).
     private func eligibleProcesses() -> [StoppedProcess] {
-        stopper.runningOutputProcesses()
+        var seen: Set<Int32> = []
+        return stopper.runningOutputProcesses()
+            .filter { seen.insert($0.pid).inserted }
             .filter { process in
                 process.pid > 1 &&
                     process.pid != getpid() &&
@@ -636,8 +725,6 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     }
 
     // MARK: - Crash recovery
-
-
 
     private func saveState() {
         guard let state else { return }

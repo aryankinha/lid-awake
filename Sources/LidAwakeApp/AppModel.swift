@@ -130,6 +130,7 @@ final class AppModel: ObservableObject {
     private let notifications = NotificationService()
     private let caffeinate = CaffeinateHelper()
     private let lidFocus: LidFocusController
+    private let lidFocusEffects: LidFocusEffects
 
     private var uiTimer: Timer?
     private var leaseTimer: Timer?
@@ -162,11 +163,12 @@ final class AppModel: ObservableObject {
         self.store = store
         self.controller = SessionController(system: monitor, leaseStore: store)
         self.watchdogInstaller = WatchdogInstaller(store: store)
-        self.lidFocus = LidFocusController(
-            effects: LidFocusEffects(
-                stateURL: store.directory.appendingPathComponent("lid-focus-state.json")
-            )
+        let effects = LidFocusEffects(
+            stateURL: store.directory.appendingPathComponent("lid-focus-state.json"),
+            logger: { store.appendLog($0) }
         )
+        self.lidFocusEffects = effects
+        self.lidFocus = LidFocusController(effects: effects)
 
         if let raw = defaults.string(forKey: Keys.mode), let mode = SleepMode(rawValue: raw) {
             self.mode = mode
@@ -343,6 +345,10 @@ final class AppModel: ObservableObject {
             lastEvent = nil
             watchdogMissCount = 0
             notifications.notify(title: "LidAwake is ON", body: armMessage(config: config))
+            if lidFocusStopAudio {
+                let effects = lidFocusEffects
+                workQueue.async { effects.preflightScriptableApps() }
+            }
             refresh()
         } catch {
             caffeinate.stop()
@@ -368,7 +374,7 @@ final class AppModel: ObservableObject {
             if reason != .user && reason != .appQuit {
                 lastEvent = DisarmEvent(reason: reason)
             }
-            notifications.notify(title: "LidAwake is OFF", body: reason.displayName)
+            notifications.notify(title: "LidAwake is OFF", body: reason.displayName, silent: lidFocus.isApplied)
         } catch {
             if (error as? LidAwakeError) == .foreignSession {
                 // We abandoned the local session; do not leave our own idle
