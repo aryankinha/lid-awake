@@ -107,9 +107,9 @@ final class AppModel: ObservableObject {
             updateLidFocusNow()
         }
     }
-    @Published var lidFocusStopAudio = true {
+    @Published var lidFocusMute = true {
         didSet {
-            defaults.set(lidFocusStopAudio, forKey: Keys.lidFocusStopAudio)
+            defaults.set(lidFocusMute, forKey: Keys.lidFocusMute)
             updateLidFocusNow()
         }
     }
@@ -130,7 +130,6 @@ final class AppModel: ObservableObject {
     private let notifications = NotificationService()
     private let caffeinate = CaffeinateHelper()
     private let lidFocus: LidFocusController
-    private let lidFocusEffects: LidFocusEffects
 
     private var uiTimer: Timer?
     private var leaseTimer: Timer?
@@ -153,8 +152,7 @@ final class AppModel: ObservableObject {
         static let thermalGuard = "thermalGuard"
         static let lidFocusEnabled = "lidFocusEnabled"
         static let lidFocusDim = "lidFocusDim"
-        static let lidFocusStopAudio = "lidFocusStopAudio"
-        static let lidFocusMuteLegacy = "lidFocusMute"
+        static let lidFocusMute = "lidFocusMute"
         static let lidFocusBrightness = "lidFocusBrightness"
     }
 
@@ -163,12 +161,11 @@ final class AppModel: ObservableObject {
         self.store = store
         self.controller = SessionController(system: monitor, leaseStore: store)
         self.watchdogInstaller = WatchdogInstaller(store: store)
-        let effects = LidFocusEffects(
-            stateURL: store.directory.appendingPathComponent("lid-focus-state.json"),
-            logger: { store.appendLog($0) }
+        self.lidFocus = LidFocusController(
+            effects: LidFocusEffects(
+                stateURL: store.directory.appendingPathComponent("lid-focus-state.json")
+            )
         )
-        self.lidFocusEffects = effects
-        self.lidFocus = LidFocusController(effects: effects)
 
         if let raw = defaults.string(forKey: Keys.mode), let mode = SleepMode(rawValue: raw) {
             self.mode = mode
@@ -191,11 +188,8 @@ final class AppModel: ObservableObject {
         if defaults.object(forKey: Keys.lidFocusDim) != nil {
             self.lidFocusDim = defaults.bool(forKey: Keys.lidFocusDim)
         }
-        if defaults.object(forKey: Keys.lidFocusStopAudio) != nil {
-            self.lidFocusStopAudio = defaults.bool(forKey: Keys.lidFocusStopAudio)
-        } else if defaults.object(forKey: Keys.lidFocusMuteLegacy) != nil {
-            // 1.3.0 stored this preference as lidFocusMute.
-            self.lidFocusStopAudio = defaults.bool(forKey: Keys.lidFocusMuteLegacy)
+        if defaults.object(forKey: Keys.lidFocusMute) != nil {
+            self.lidFocusMute = defaults.bool(forKey: Keys.lidFocusMute)
         }
         if defaults.object(forKey: Keys.lidFocusBrightness) != nil {
             self.lidFocusBrightness = min(
@@ -345,10 +339,6 @@ final class AppModel: ObservableObject {
             lastEvent = nil
             watchdogMissCount = 0
             notifications.notify(title: "LidAwake is ON", body: armMessage(config: config))
-            if lidFocusStopAudio {
-                let effects = lidFocusEffects
-                workQueue.async { effects.preflightScriptableApps() }
-            }
             refresh()
         } catch {
             caffeinate.stop()
@@ -374,7 +364,7 @@ final class AppModel: ObservableObject {
             if reason != .user && reason != .appQuit {
                 lastEvent = DisarmEvent(reason: reason)
             }
-            notifications.notify(title: "LidAwake is OFF", body: reason.displayName, silent: lidFocus.isApplied)
+            notifications.notify(title: "LidAwake is OFF", body: reason.displayName)
         } catch {
             if (error as? LidAwakeError) == .foreignSession {
                 // We abandoned the local session; do not leave our own idle
@@ -967,7 +957,7 @@ final class AppModel: ObservableObject {
         let settings = LidFocusSettings(
             enabled: lidFocusEnabled,
             dimDisplay: lidFocusDim,
-            stopAudio: lidFocusStopAudio,
+            muteSpeakers: lidFocusMute,
             dimPercent: lidFocusBrightness
         )
         if let error = lidFocus.update(

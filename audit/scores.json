@@ -168,13 +168,13 @@
         ]
       },
       "evidence": [
-        "203 tests pass (191 core + 12 app)",
+        "191 tests pass (179 core + 12 app)",
         "core logic excluding hardware/UI adapters ~92.6% line coverage",
         "all linked core 73.38% line coverage",
         "zero open critical/high findings (see audit/findings.jsonl)",
         "CI + gated release workflow with pinned actions",
         "README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC added",
-        "installed 1.4.0; executable hash matches dist",
+        "installed 1.3.0; executable hash matches dist; no lease",
         "round-2 reviews available: devops-round2, dependencies-round2, red-team-round2; other round-2 agents hit provider usage limits, so their scores are reconciled from round-1 evidence + verified fixes"
       ],
       "disagreements": [
@@ -200,7 +200,7 @@
       "global mute silences alarms/calls by explicit user request",
       "external displays not dimmed",
       "real hardware restore unverified",
-      "installed 1.4.0 after clean quit"
+      "installed 1.3.0 after clean quit"
     ],
     "history": "specialist pre 4/10; post-implementation 7/10; two iterations; final 8/10"
   }

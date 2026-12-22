@@ -518,13 +518,13 @@ struct MenuBarView: View {
             SettingsToggleRow(
                 title: "Lid-closed focus",
                 isOn: $model.lidFocusEnabled,
-                subtitle: "During a session, dim the display and stop audio playback when the lid closes."
+                subtitle: "During a session, dim the display and mute all speakers when the lid closes."
             )
             if model.lidFocusEnabled {
                 GroupDivider()
                 SettingsToggleRow(title: "Dim display", isOn: $model.lidFocusDim)
                 GroupDivider()
-                SettingsToggleRow(title: "Stop audio playback", isOn: $model.lidFocusStopAudio, subtitle: "Apps playing sound are paused while the lid is closed; they resume when it opens.")
+                SettingsToggleRow(title: "Mute speakers", isOn: $model.lidFocusMute)
                 if model.lidFocusDim {
                     GroupDivider()
                     SettingsMenuRow(

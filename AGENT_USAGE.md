@@ -56,9 +56,6 @@ Exit codes: `0` success, `1` failed/timeout, `64` usage error.
    another `on --minutes N` only if the app is idle; otherwise finish up.
 4. If `lid` is `closed`, confirm `sleep_blocked` is true. If it is false, the
    app will disarm on its next tick; keep important work in the foreground.
-   While the lid is closed during a session, Lid-closed focus also stops audio
-   playback processes (not just mute) by default, so media decode does not drain
-   battery in the background. Playback is never auto-resumed on lid open.
 5. Call `off` when done. A timer will also stop the session if the agent dies.
 
 ## Usage limits and failures

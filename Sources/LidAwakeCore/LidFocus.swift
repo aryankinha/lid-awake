@@ -3,20 +3,18 @@ import Foundation
 public struct LidFocusSettings: Equatable, Sendable {
     public var enabled: Bool
     public var dimDisplay: Bool
-    /// Stop (freeze) processes with running output audio so playback decode
-    /// actually halts, instead of merely muting the output.
-    public var stopAudio: Bool
+    public var muteSpeakers: Bool
     public var dimPercent: Int
 
     public init(
         enabled: Bool = true,
         dimDisplay: Bool = true,
-        stopAudio: Bool = true,
+        muteSpeakers: Bool = true,
         dimPercent: Int = 20
     ) {
         self.enabled = enabled
         self.dimDisplay = dimDisplay
-        self.stopAudio = stopAudio
+        self.muteSpeakers = muteSpeakers
         self.dimPercent = min(max(dimPercent, 10), 50)
     }
 }
@@ -60,7 +58,7 @@ public final class LidFocusController {
         let shouldApply = gate &&
             lidStateKnown &&
             lidClosed &&
-            (settings.dimDisplay || settings.stopAudio)
+            (settings.dimDisplay || settings.muteSpeakers)
 
         if shouldApply {
             guard appliedSettings != settings else { return nil }

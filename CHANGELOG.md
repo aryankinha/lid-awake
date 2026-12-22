@@ -4,52 +4,6 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [1.4.2] - 2026-12-22
-
-### Fixed
-
-- Lid-close/open transitions no longer bump through the speakers: the silencer
-  now ramps volume to zero (no mute-relay click) before freezing and ramps back
-  after resuming, and freezing is aborted entirely if silencing cannot be
-  verified. Silencer failures back off for 30s instead of clicking every 5s.
-- Music/Spotify/VLC pauses are verified (player state re-read after pause) and
-  de-duplicated; VLC toggle-back is prevented. Automation permission is
-  preflighted at arm time (lid open) so first use does not prompt behind a
-  closed lid. The OFF notification is silent while lid focus is applied.
-- Every apply/restore now logs stopped PIDs and paused apps to `lidawake.log`
-  (LIDFOCUS lines) for diagnosis.
-
-## [1.4.1] - 2026-12-22
-
-### Fixed
-
-- Freezing/resuming audio processes no longer pops through the speakers:
-  output is muted before freezing and restored after unfrozen processes settle.
-- Lid-closed focus no longer auto-resumes playback. Music, Spotify and VLC are
-  paused (only when actually playing) before their processes are frozen, and
-  restore never sends a play command — press play in the app yourself.
-  Browser playback still resumes when unfrozen (no reliable pause API is
-  available to this app; MediaRemote is denied by `mediaremoted`).
-
-## [1.4.0] - 2026-12-22
-
-### Changed
-
-- Lid-closed focus no longer just mutes audio. “Stop audio playback” (default
-  on) freezes same-user processes with running output audio (SIGSTOP) while the
-  lid is closed, so playback decode actually stops and battery is saved.
-  Processes also using the microphone (calls/meetings) and system processes are
-  excluded. Stopped processes resume on lid open, session end, toggle off or
-  quit; identity is re-validated before signaling so a reused PID is never
-  resumed by mistake.
-- The previous 1.3.0 preference key is migrated automatically.
-
-### Notes
-
-- MediaRemote pause was evaluated and rejected: `mediaremoted` answers
-  “Operation not permitted” to this app on macOS 27, and its info APIs are not
-  usable from an ad-hoc signed third-party process.
-
 ## [1.3.0] - 2026-12-12
 
 ### Added
