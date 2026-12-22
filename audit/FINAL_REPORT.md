@@ -225,7 +225,7 @@ ineffective, URL parser, preflight, models, and a deadlock regression with a
 
 Hardware tests were **not** run during the audit on the host: the project
 touches sleep state and the instructions require sandbox/mock testing. The
-The 1.4.0 dist was built, signed and installed after a clean quit of 1.3.0; the
+The 1.4.2 dist was built, signed and installed after a clean quit of 1.4.1; the
 installed executable hash matches `dist`. `./scripts/test-monitor.sh`
 (read-only) passed before and after.
 Installed: 1.4.2, `x86_64 arm64`, executable SHA-256
