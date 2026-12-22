@@ -42,10 +42,15 @@ no guaranteed response time.
   the corresponding mechanism is armed. They let recovery clear an orphaned
   override without guessing about external state.
 - Lid-closed focus uses the private DisplayServices brightness API on the
-  built-in display and CoreAudio mute on the default output. It needs no
-  Automation or Accessibility permission. The mute is global and also silences
-  calls, alarms and system alerts while active; it is restored from a persisted
-  record on lid open, session end, quit, crash recovery or next launch.
+  built-in display. For audio it freezes (SIGSTOP) same-user processes that
+  CoreAudio reports as actively producing output, excluding processes that are
+  also capturing input (calls/meetings), LidAwake itself, and system processes.
+  It needs no Automation or Accessibility permission. Stopped processes are
+  recorded with bundle identity in a `0600` file and resumed (SIGCONT) on lid
+  open, session end, quit, crash recovery or next launch; a reused PID whose
+  bundle ID no longer matches is never signaled. MediaRemote pause was
+  evaluated and rejected: `mediaremoted` returns “Operation not permitted” to
+  this ad-hoc signed app on macOS 27.
 
 Residual risk: any process already running as the user can call the same private
 selector and keep the lid-close sleep override set, or write the user-owned

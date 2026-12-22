@@ -19,8 +19,8 @@
 │    │    ├─ ClamshellSelector (IOKit selector 12)            │
 │    │    └─ PmsetController (optional fallback)              │
 │    ├─ IOKitSystemMonitor (truthful state)                   │
-│    ├─ LidFocusController (dim/mute while lid closed)        │
-│    │    └─ LidFocusEffects (DisplayServices + CoreAudio)    │
+│    ├─ LidFocusController (dim/stop-audio while lid closed)  │
+│    │    └─ LidFocusEffects (DisplayServices + audio SIGSTOP)│
 │    ├─ FileLeaseStore (lease, health, ownership markers)     │
 │    ├─ WatchdogInstaller (user LaunchAgent)                  │
 │    ├─ LoginItemInstaller (user LaunchAgent)                 │

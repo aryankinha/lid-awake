@@ -4,6 +4,25 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-22
+
+### Changed
+
+- Lid-closed focus no longer just mutes audio. “Stop audio playback” (default
+  on) freezes same-user processes with running output audio (SIGSTOP) while the
+  lid is closed, so playback decode actually stops and battery is saved.
+  Processes also using the microphone (calls/meetings) and system processes are
+  excluded. Stopped processes resume on lid open, session end, toggle off or
+  quit; identity is re-validated before signaling so a reused PID is never
+  resumed by mistake.
+- The previous 1.3.0 preference key is migrated automatically.
+
+### Notes
+
+- MediaRemote pause was evaluated and rejected: `mediaremoted` answers
+  “Operation not permitted” to this app on macOS 27, and its info APIs are not
+  usable from an ad-hoc signed third-party process.
+
 ## [1.3.0] - 2026-12-12
 
 ### Added

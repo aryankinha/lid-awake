@@ -72,17 +72,22 @@ Diagnostics. Quit is in the panel footer.
 ### Lid-closed focus
 
 While a LidAwake session is active and the lid is closed, LidAwake can dim the
-built-in display and mute the current audio output. Both are on by default:
+built-in display and **stop audio playback instead of just muting it**, so apps
+stop decoding audio and stop draining battery. Both are on by default:
 
 - **Dim display** — selectable 10%, 20%, 30% or 50%; default 20%.
-- **Mute speakers** — mutes the current default output, including media, calls
-  and system alert sounds. Turn this off if you need alarms or calls.
+- **Stop audio playback** — freezes processes that are actively playing output
+  audio (for example a browser's audio service or a music app) while the lid is
+  closed. Apps that are also using the microphone (calls, meetings, VoiceOver
+  input) are left alone, and system processes are never touched. Turn this off
+  if you need audio to keep playing with the lid closed.
 
-The original brightness and mute state are restored when the lid opens, the
-session ends, the feature is toggled off, or the app quits. A persisted state
-record lets the watchdog or the next launch restore after a crash or force quit.
-External displays are not dimmed. See [AGENT_USAGE.md](AGENT_USAGE.md) for the
-agent status fields.
+Stopped apps resume when the lid opens, the session ends, the feature is toggled
+off, or the app quits. The original brightness is restored at the same time. A
+persisted state record (with process identity checks) lets the watchdog or the
+next launch resume everything after a crash or force quit. External displays
+are not dimmed. See [AGENT_USAGE.md](AGENT_USAGE.md) for the agent status
+fields.
 
 Keep the MacBook on a hard, ventilated surface while it runs with the lid
 closed. Do not put an awake Mac in a bag.
