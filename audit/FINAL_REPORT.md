@@ -225,9 +225,9 @@ ineffective, URL parser, preflight, models, and a deadlock regression with a
 
 Hardware tests were **not** run during the audit on the host: the project
 touches sleep state and the instructions require sandbox/mock testing. The
-The 1.4.0 dist was built and signed. The installed app remains 1.3.0 while a
-session is active; the installer replaces it after a clean quit (done as part of
-the 1.4.0 rollout). `./scripts/test-monitor.sh` (read-only) passed before and after.
+The 1.4.0 dist was built, signed and installed after a clean quit of 1.3.0; the
+installed executable hash matches `dist`. `./scripts/test-monitor.sh`
+(read-only) passed before and after.
 Installed: 1.4.0, `x86_64 arm64`, executable SHA-256
 `b38a4e7938833091454665e3b26817609f89aecd169aab265c7d2a0e41117986`.
 
