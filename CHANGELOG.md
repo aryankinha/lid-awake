@@ -4,6 +4,21 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] - 2026-12-22
+
+### Fixed
+
+- Lid-close/open transitions no longer bump through the speakers: the silencer
+  now ramps volume to zero (no mute-relay click) before freezing and ramps back
+  after resuming, and freezing is aborted entirely if silencing cannot be
+  verified. Silencer failures back off for 30s instead of clicking every 5s.
+- Music/Spotify/VLC pauses are verified (player state re-read after pause) and
+  de-duplicated; VLC toggle-back is prevented. Automation permission is
+  preflighted at arm time (lid open) so first use does not prompt behind a
+  closed lid. The OFF notification is silent while lid focus is applied.
+- Every apply/restore now logs stopped PIDs and paused apps to `lidawake.log`
+  (LIDFOCUS lines) for diagnosis.
+
 ## [1.4.1] - 2026-12-22
 
 ### Fixed

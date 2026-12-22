@@ -42,9 +42,9 @@ no guaranteed response time.
   the corresponding mechanism is armed. They let recovery clear an orphaned
   override without guessing about external state.
 - Lid-closed focus uses the private DisplayServices brightness API on the
-  built-in display. For audio it first silences the default output, pauses
-  Music/Spotify/VLC via AppleScript only when they report “playing” (the first
-  use may ask for Automation permission for that app), then freezes (SIGSTOP)
+  built-in display. For audio it first ramps the default output volume to zero,
+  pauses Music/Spotify/VLC via AppleScript only when they report “playing”
+  (permission is preflighted at arm time while the lid is open), then freezes (SIGSTOP)
   same-user processes that CoreAudio reports as actively producing output,
   excluding processes that are also capturing input (calls/meetings), LidAwake
   itself, and system processes. Stopped processes are recorded with bundle

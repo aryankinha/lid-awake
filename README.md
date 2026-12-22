@@ -76,15 +76,17 @@ built-in display and **stop audio playback instead of just muting it**, so apps
 stop decoding audio and stop draining battery. Both are on by default:
 
 - **Dim display** — selectable 10%, 20%, 30% or 50%; default 20%.
-- **Stop audio playback** — briefly silences the output (so freezing does not
-  pop through the speakers), pauses Music/Spotify/VLC if they are playing, then
+- **Stop audio playback** — ramps the output volume to zero (so freezing does
+  not pop through the speakers), pauses Music/Spotify/VLC if they are playing,
+  then
   freezes processes that are actively playing output audio (for example a
   browser's audio service) while the lid is closed. Apps that are also using the
   microphone (calls, meetings) are left alone, and system processes are never
   touched. Turn this off if you need audio to keep playing with the lid closed.
 
 When the lid opens, the session ends, the feature is toggled off, or the app
-quits, frozen apps are unfrozen and the original brightness/volume are restored.
+quits, frozen apps are unfrozen and the original brightness/volume are ramped
+back. If silencing fails, nothing is frozen (no pops).
 Playback is **never auto-resumed**: Music, Spotify and VLC stay paused for you
 to press play yourself. Browser tabs have no reliable pause API for this app, so
 a browser that was playing resumes when it is unfrozen — pause the tab yourself
