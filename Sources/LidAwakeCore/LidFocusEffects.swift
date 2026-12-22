@@ -48,6 +48,8 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         var ownerBootID: String?
         // nil on legacy (1.3.0 mute-only) records; set by the stop impl.
         var stoppedProcesses: [StoppedProcess]?
+        // Bundle IDs we paused via AppleScript; restored state stays paused.
+        var pausedApps: [String]?
     }
 
     private typealias GetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
@@ -58,6 +60,11 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     private let stopper: AudioProcessStopping
     /// Injectable for tests; defaults to the real CoreAudio legacy unmute.
     var legacyAudioRestorer: (() -> Bool)?
+    /// Injectable for tests; defaults to real CoreAudio mute.
+    var muteSilencer: (() -> Bool)?
+    /// Pause known media apps (Music/Spotify/VLC) before freezing them, so
+    /// reopening the lid does not auto-resume playback. Injectable for tests.
+    var appPauser: ([String]) -> [String] = { LidFocusEffects.pauseKnownMediaApps(bundleIDs: $0) }
     private var state: Persisted?
     private var displayHandle: UnsafeMutableRawPointer?
     private var getBrightness: GetBrightness?
@@ -110,7 +117,8 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 usedVolumeFallback: false,
                 ownerPID: getpid(),
                 ownerBootID: SystemInfo.bootID,
-                stoppedProcesses: nil
+                stoppedProcesses: nil,
+                pausedApps: nil
             )
         }
 
@@ -154,7 +162,21 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 // Write-ahead: persist the intended list before signaling, so
                 // a crash during the loop can still resume every process.
                 state?.stoppedProcesses = found
+                state?.pausedApps = []
                 saveState()
+                if !found.isEmpty {
+                    // Silence transitions first so freezing/resuming mid-stream
+                    // does not pop through the speakers.
+                    captureAudioOriginalsIfNeeded()
+                    if !(muteSilencer?() ?? applyMuteSilencer()) {
+                        errors.append("could not silence audio output")
+                    }
+                    Thread.sleep(forTimeInterval: 0.15)
+                    // Pause scriptable media apps while they can still execute,
+                    // so reopening the lid does not auto-resume them.
+                    state?.pausedApps = appPauser(found.map(\.bundleID))
+                    saveState()
+                }
                 var stopped: [StoppedProcess] = []
                 for process in found {
                     if stopper.stop(pid: process.pid) {
@@ -167,11 +189,9 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 state?.stoppedProcesses = stopped
                 saveState()
             }
-        } else if let stopped = state?.stoppedProcesses, !stopped.isEmpty {
-            if let error = resumeRecordedProcesses() {
+        } else if state?.stoppedProcesses != nil || state?.mutedApplied == true {
+            if let error = restoreAudioEffects() {
                 errors.append(error)
-            } else {
-                state?.stoppedProcesses = []
             }
         }
 
@@ -194,6 +214,17 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         let known = Set((state?.stoppedProcesses ?? []).map(\.pid))
         let fresh = eligibleProcesses().filter { !known.contains($0.pid) }
         guard !fresh.isEmpty else { return nil }
+
+        if state?.mutedApplied != true {
+            captureAudioOriginalsIfNeeded()
+            _ = muteSilencer?() ?? applyMuteSilencer()
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        let paused = appPauser(fresh.map(\.bundleID))
+        if !paused.isEmpty {
+            let priorPaused = state?.pausedApps ?? []
+            state?.pausedApps = priorPaused + paused
+        }
 
         let existing = state?.stoppedProcesses ?? []
         state?.stoppedProcesses = existing + fresh
@@ -233,20 +264,17 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             }
         }
 
-        if let stopped = current.stoppedProcesses, !stopped.isEmpty {
-            if let error = resumeRecordedProcesses() {
-                errors.append(error)
-                current.stoppedProcesses = state?.stoppedProcesses
-            } else {
-                current.stoppedProcesses = []
+        if let error = restoreAudioEffects() {
+            errors.append(error)
+            if let snapshot = state {
+                current.stoppedProcesses = snapshot.stoppedProcesses
+                current.mutedApplied = snapshot.mutedApplied
+                current.pausedApps = snapshot.pausedApps
             }
-        } else if current.mutedApplied {
-            // Legacy 1.3.0 mute-only records.
-            if legacyAudioRestorer?() ?? restoreAudio() {
-                current.mutedApplied = false
-            } else {
-                errors.append("could not restore audio")
-            }
+        } else {
+            current.stoppedProcesses = []
+            current.mutedApplied = false
+            current.pausedApps = []
         }
 
         if errors.isEmpty {
@@ -426,6 +454,134 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             mScope: kAudioObjectPropertyScopeOutput,
             mElement: kAudioObjectPropertyElementMain
         )
+    }
+
+    // MARK: - Mute silencer + scriptable-app pause
+
+    private func captureAudioOriginalsIfNeeded() {
+        if state?.audioDevice == nil {
+            state?.audioDevice = defaultOutputDevice()
+        }
+        guard let device = state?.audioDevice else { return }
+        if state?.muted == nil || state?.volumeScalar == nil {
+            let audio = readAudio(device: AudioDeviceID(device))
+            if state?.muted == nil { state?.muted = audio.muted }
+            if state?.volumeScalar == nil { state?.volumeScalar = audio.volume }
+        }
+    }
+
+    /// Mutes the output so freezing/resuming mid-stream does not pop. The
+    /// intent is persisted before the setter so a crash cannot skip restore.
+    private func applyMuteSilencer() -> Bool {
+        guard let device = state?.audioDevice else { return false }
+        let audioDevice = AudioDeviceID(device)
+        if state?.muted == nil, let volume = state?.volumeScalar {
+            state?.mutedApplied = true
+            state?.usedVolumeFallback = true
+            saveState()
+            if setVolume(0, device: audioDevice) {
+                _ = volume
+                return true
+            }
+            state?.mutedApplied = false
+            state?.usedVolumeFallback = false
+            saveState()
+            return false
+        }
+        state?.mutedApplied = true
+        state?.usedVolumeFallback = false
+        saveState()
+        if setMuted(true, device: audioDevice) {
+            return true
+        }
+        state?.usedVolumeFallback = true
+        saveState()
+        if let volume = state?.volumeScalar, setVolume(0, device: audioDevice) {
+            _ = volume
+            return true
+        }
+        state?.mutedApplied = false
+        state?.usedVolumeFallback = false
+        saveState()
+        return false
+    }
+
+    /// Resumes frozen processes and unmutes — but never sends Play. Apps we
+    /// paused via AppleScript stay paused for the user to press play.
+    private func restoreAudioEffects() -> String? {
+        var errors: [String] = []
+        let hadStopped = !(state?.stoppedProcesses?.isEmpty ?? true)
+        if hadStopped {
+            if let error = resumeRecordedProcesses() {
+                errors.append(error)
+            } else {
+                state?.stoppedProcesses = []
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        if state?.mutedApplied == true {
+            if legacyAudioRestorer?() ?? restoreAudio() {
+                state?.mutedApplied = false
+            } else {
+                errors.append("could not restore audio")
+            }
+        }
+        if errors.isEmpty {
+            state?.pausedApps = []
+        }
+        return errors.isEmpty ? nil : errors.joined(separator: "; ")
+    }
+
+    /// Best-effort pause for scriptable media apps. Only pauses apps whose
+    /// player state reads "playing", so a manually paused player is untouched.
+    static func pauseKnownMediaApps(bundleIDs: [String]) -> [String] {
+        let known: [String: String] = [
+            "com.apple.Music": "Music",
+            "com.spotify.client": "Spotify",
+            "org.videolan.vlc": "VLC"
+        ]
+        var paused: [String] = []
+        for bundleID in bundleIDs {
+            guard let name = known[bundleID] else { continue }
+            guard let playerState = runScript(
+                "tell application \"\(name)\" to get player state"
+            ), playerState == "playing" else { continue }
+            if runScript("tell application \"\(name)\" to pause") != nil {
+                paused.append(bundleID)
+            }
+        }
+        return paused
+    }
+
+    private static func runScript(_ script: String) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while process.isRunning, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning {
+            process.terminate()
+            Thread.sleep(forTimeInterval: 0.1)
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Audio process stopping

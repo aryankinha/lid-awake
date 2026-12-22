@@ -69,6 +69,8 @@ final class LidFocusEffectsTests: XCTestCase {
                 ((try? String(contentsOf: url, encoding: .utf8))?.contains("\"pid\":101") ?? false)
         }
         let effects = LidFocusEffects(stateURL: url, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
 
         XCTAssertNil(effects.apply(stopOnly()))
         XCTAssertEqual(stopper.stopped, [101])
@@ -83,6 +85,8 @@ final class LidFocusEffectsTests: XCTestCase {
         stopper.alive = [101]
         stopper.bundles = [101: "com.example.player"]
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
 
         XCTAssertNil(effects.apply(stopOnly()))
         XCTAssertNil(effects.restore())
@@ -99,6 +103,8 @@ final class LidFocusEffectsTests: XCTestCase {
         stopper.alive = [101]
         stopper.bundles = [101: "com.example.player"]
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
         XCTAssertNil(effects.apply(stopOnly()))
 
         stopper.bundles[101] = "com.other.app"
@@ -115,6 +121,8 @@ final class LidFocusEffectsTests: XCTestCase {
         stopper.alive = [101]
         stopper.bundles = [101: "com.example.player"]
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
         XCTAssertNil(effects.apply(stopOnly()))
 
         stopper.alive.remove(101)
@@ -131,6 +139,8 @@ final class LidFocusEffectsTests: XCTestCase {
         stopper.bundles = [101: "com.example.player"]
         stopper.failResumePIDs = [101]
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
         XCTAssertNil(effects.apply(stopOnly()))
 
         XCTAssertNotNil(effects.restore())
@@ -145,6 +155,8 @@ final class LidFocusEffectsTests: XCTestCase {
         stopper.alive = [101]
         stopper.bundles = [101: "com.example.player"]
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
         XCTAssertNil(effects.apply(stopOnly()))
 
         stopper.processes.append(
@@ -160,6 +172,8 @@ final class LidFocusEffectsTests: XCTestCase {
     func testApplyWithNothingPlayingIsQuietSuccess() throws {
         let stopper = FakeAudioStopper()
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
 
         XCTAssertNil(effects.apply(stopOnly()))
         XCTAssertTrue(stopper.stopped.isEmpty)
@@ -182,6 +196,8 @@ final class LidFocusEffectsTests: XCTestCase {
 
         let stopper = FakeAudioStopper()
         let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { true }
+        effects.appPauser = { _ in [] }
         var legacyCalls = 0
         effects.legacyAudioRestorer = {
             legacyCalls += 1
@@ -191,6 +207,35 @@ final class LidFocusEffectsTests: XCTestCase {
         XCTAssertNil(effects.restore())
         XCTAssertEqual(legacyCalls, 1)
         XCTAssertTrue(stopper.resumed.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
+    }
+
+    func testSilencerRunsBeforeStopAndPausedAppsPersist() throws {
+        let stopper = FakeAudioStopper()
+        stopper.processes = [
+            RunningAudioProcess(pid: 201, bundleID: "com.apple.Music", isRunningInput: false)
+        ]
+        stopper.alive = [201]
+        stopper.bundles = [201: "com.apple.Music"]
+        var order: [String] = []
+        stopper.onStop = { _ in order.append("stop") }
+        let effects = LidFocusEffects(stateURL: stateURL, stopper: stopper)
+        effects.muteSilencer = { order.append("mute"); return true }
+        effects.appPauser = { bundleIDs in
+            order.append("pause")
+            return bundleIDs.contains("com.apple.Music") ? ["com.apple.Music"] : []
+        }
+
+        XCTAssertNil(effects.apply(stopOnly()))
+        XCTAssertEqual(order, ["mute", "pause", "stop"])
+
+        let record = try String(contentsOf: stateURL, encoding: .utf8)
+        XCTAssertTrue(record.contains("com.apple.Music"))
+
+        // Restore resumes the process but never sends a play command: the
+        // paused app stays paused for the user to press play manually.
+        XCTAssertNil(effects.restore())
+        XCTAssertEqual(stopper.resumed, [201])
         XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
     }
 
