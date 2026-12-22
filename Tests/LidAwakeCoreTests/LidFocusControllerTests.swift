@@ -31,7 +31,7 @@ final class LidFocusControllerTests: XCTestCase {
     private let enabled = LidFocusSettings(
         enabled: true,
         dimDisplay: true,
-        muteSpeakers: true,
+        stopAudio: true,
         dimPercent: 10
     )
 
@@ -39,7 +39,7 @@ final class LidFocusControllerTests: XCTestCase {
         let defaults = LidFocusSettings()
         XCTAssertTrue(defaults.enabled)
         XCTAssertTrue(defaults.dimDisplay)
-        XCTAssertTrue(defaults.muteSpeakers)
+        XCTAssertTrue(defaults.stopAudio)
         XCTAssertEqual(defaults.dimPercent, 20)
         XCTAssertEqual(LidFocusSettings(dimPercent: 5).dimPercent, 10)
         XCTAssertEqual(LidFocusSettings(dimPercent: 99).dimPercent, 50)
@@ -112,7 +112,7 @@ final class LidFocusControllerTests: XCTestCase {
         let settings = LidFocusSettings(
             enabled: true,
             dimDisplay: false,
-            muteSpeakers: false
+            stopAudio: false
         )
 
         _ = controller.update(settings: settings, sessionActive: true, lidStateKnown: true, lidClosed: true)
@@ -125,7 +125,7 @@ final class LidFocusControllerTests: XCTestCase {
         _ = controller.update(settings: enabled, sessionActive: true, lidStateKnown: true, lidClosed: true)
 
         var dimOnly = enabled
-        dimOnly.muteSpeakers = false
+        dimOnly.stopAudio = false
         _ = controller.update(settings: dimOnly, sessionActive: true, lidStateKnown: true, lidClosed: true)
         XCTAssertEqual(effects.applyCalls.count, 2)
         XCTAssertEqual(effects.applyCalls.last, dimOnly)

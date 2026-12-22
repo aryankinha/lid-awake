@@ -107,9 +107,9 @@ final class AppModel: ObservableObject {
             updateLidFocusNow()
         }
     }
-    @Published var lidFocusMute = true {
+    @Published var lidFocusStopAudio = true {
         didSet {
-            defaults.set(lidFocusMute, forKey: Keys.lidFocusMute)
+            defaults.set(lidFocusStopAudio, forKey: Keys.lidFocusStopAudio)
             updateLidFocusNow()
         }
     }
@@ -152,7 +152,8 @@ final class AppModel: ObservableObject {
         static let thermalGuard = "thermalGuard"
         static let lidFocusEnabled = "lidFocusEnabled"
         static let lidFocusDim = "lidFocusDim"
-        static let lidFocusMute = "lidFocusMute"
+        static let lidFocusStopAudio = "lidFocusStopAudio"
+        static let lidFocusMuteLegacy = "lidFocusMute"
         static let lidFocusBrightness = "lidFocusBrightness"
     }
 
@@ -188,8 +189,11 @@ final class AppModel: ObservableObject {
         if defaults.object(forKey: Keys.lidFocusDim) != nil {
             self.lidFocusDim = defaults.bool(forKey: Keys.lidFocusDim)
         }
-        if defaults.object(forKey: Keys.lidFocusMute) != nil {
-            self.lidFocusMute = defaults.bool(forKey: Keys.lidFocusMute)
+        if defaults.object(forKey: Keys.lidFocusStopAudio) != nil {
+            self.lidFocusStopAudio = defaults.bool(forKey: Keys.lidFocusStopAudio)
+        } else if defaults.object(forKey: Keys.lidFocusMuteLegacy) != nil {
+            // 1.3.0 stored this preference as lidFocusMute.
+            self.lidFocusStopAudio = defaults.bool(forKey: Keys.lidFocusMuteLegacy)
         }
         if defaults.object(forKey: Keys.lidFocusBrightness) != nil {
             self.lidFocusBrightness = min(
@@ -957,7 +961,7 @@ final class AppModel: ObservableObject {
         let settings = LidFocusSettings(
             enabled: lidFocusEnabled,
             dimDisplay: lidFocusDim,
-            muteSpeakers: lidFocusMute,
+            stopAudio: lidFocusStopAudio,
             dimPercent: lidFocusBrightness
         )
         if let error = lidFocus.update(

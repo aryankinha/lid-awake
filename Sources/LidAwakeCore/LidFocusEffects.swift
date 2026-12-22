@@ -3,11 +3,39 @@ import CoreAudio
 import CoreGraphics
 import Foundation
 
+public struct RunningAudioProcess: Equatable, Sendable {
+    public var pid: Int32
+    public var bundleID: String
+    public var isRunningInput: Bool
+
+    public init(pid: Int32, bundleID: String, isRunningInput: Bool) {
+        self.pid = pid
+        self.bundleID = bundleID
+        self.isRunningInput = isRunningInput
+    }
+}
+
+/// Stops (SIGSTOP) processes that are actively producing output audio so
+/// playback decode actually halts, and resumes (SIGCONT) them later. Muting
+/// alone does not save the decode compute.
+public protocol AudioProcessStopping: AnyObject {
+    func runningOutputProcesses() -> [RunningAudioProcess]
+    func stop(pid: Int32) -> Bool
+    func resume(pid: Int32) -> Bool
+    func bundleID(forPID pid: Int32) -> String?
+    func isAlive(_ pid: Int32) -> Bool
+}
+
 /// Real display/audio effects for LidFocus. Original state is persisted first,
 /// so a crash or a failed restore can be retried by the watchdog or the next
 /// app launch. The app is the only writer; the watchdog only restores when the
 /// recorded owner PID is gone.
 public final class LidFocusEffects: LidFocusEffectApplying {
+    private struct StoppedProcess: Codable, Equatable {
+        var pid: Int32
+        var bundleID: String
+    }
+
     private struct Persisted: Codable {
         var brightness: Float?
         var audioDevice: UInt32?
@@ -18,6 +46,8 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         var usedVolumeFallback: Bool
         var ownerPID: Int32?
         var ownerBootID: String?
+        // nil on legacy (1.3.0 mute-only) records; set by the stop impl.
+        var stoppedProcesses: [StoppedProcess]?
     }
 
     private typealias GetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
@@ -25,14 +55,18 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     private typealias CanChangeBrightness = @convention(c) (CGDirectDisplayID) -> Bool
 
     private let stateURL: URL
+    private let stopper: AudioProcessStopping
+    /// Injectable for tests; defaults to the real CoreAudio legacy unmute.
+    var legacyAudioRestorer: (() -> Bool)?
     private var state: Persisted?
     private var displayHandle: UnsafeMutableRawPointer?
     private var getBrightness: GetBrightness?
     private var setBrightnessFn: SetBrightness?
     private var canChangeBrightness: CanChangeBrightness?
 
-    public init(stateURL: URL) {
+    public init(stateURL: URL, stopper: AudioProcessStopping = CoreAudioProcessStopper()) {
         self.stateURL = stateURL
+        self.stopper = stopper
         loadDisplayServices()
         _ = recoverIfOwnerGone()
     }
@@ -49,11 +83,13 @@ public final class LidFocusEffects: LidFocusEffectApplying {
               let saved = try? JSONDecoder().decode(Persisted.self, from: data) else {
             return nil
         }
+        state = saved
         if !force, let boot = saved.ownerBootID, boot == SystemInfo.bootID,
            let owner = saved.ownerPID, SystemInfo.processIsAlive(owner) {
+            // Record loaded (so an explicit restore works); app is alive, so
+            // it owns the effects and must not be fought.
             return nil
         }
-        state = saved
         let error = restore()
         if let error {
             NSLog("LidAwake lid-focus restore failed: %@", error)
@@ -73,22 +109,15 @@ public final class LidFocusEffects: LidFocusEffectApplying {
                 mutedApplied: false,
                 usedVolumeFallback: false,
                 ownerPID: getpid(),
-                ownerBootID: SystemInfo.bootID
+                ownerBootID: SystemInfo.bootID,
+                stoppedProcesses: nil
             )
         }
 
-        // Capture both originals and persist them before changing hardware.
-        // A crash between the write and the set can then be restored.
+        // Capture the brightness original and persist it before changing
+        // hardware. A crash between the write and the set can then be restored.
         if settings.dimDisplay, state?.brightness == nil {
             state?.brightness = currentBrightness()
-        }
-        if settings.muteSpeakers, state?.audioDevice == nil {
-            state?.audioDevice = defaultOutputDevice()
-            if let device = state?.audioDevice {
-                let audio = readAudio(device: AudioDeviceID(device))
-                state?.muted = audio.muted
-                state?.volumeScalar = audio.volume
-            }
         }
         saveState()
 
@@ -119,66 +148,30 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             }
         }
 
-        if settings.muteSpeakers {
-            let currentDevice = defaultOutputDevice()
-            if let saved = state?.audioDevice,
-               let currentDevice,
-               saved != currentDevice,
-               state?.mutedApplied == true {
-                // The default output changed (headphones, dock, display).
-                // Restore the old device before muting the new one.
-                _ = restoreAudio()
-                state?.mutedApplied = false
-                state?.audioDevice = currentDevice
-                state?.muted = nil
-                state?.volumeScalar = nil
-                let audio = readAudio(device: currentDevice)
-                state?.muted = audio.muted
-                state?.volumeScalar = audio.volume
+        if settings.stopAudio {
+            if state?.stoppedProcesses == nil {
+                let found = eligibleProcesses()
+                // Write-ahead: persist the intended list before signaling, so
+                // a crash during the loop can still resume every process.
+                state?.stoppedProcesses = found
                 saveState()
-            }
-            if state?.muted == nil, state?.volumeScalar == nil,
-               state?.mutedApplied == false {
-                errors.append("could not read the current audio output")
-            } else if state?.mutedApplied == false, let device = state?.audioDevice {
-                if state?.muted == nil, let volume = state?.volumeScalar {
-                    // We cannot verify the original mute state; use the known
-                    // volume so restore has a verifiable value. Persist the
-                    // intent before the setter so a crash cannot skip restore.
-                    state?.mutedApplied = true
-                    state?.usedVolumeFallback = true
-                    saveState()
-                    if !setVolume(0, device: AudioDeviceID(device)) {
-                        state?.mutedApplied = false
-                        state?.usedVolumeFallback = false
-                        saveState()
-                        errors.append("could not mute the current audio output")
-                    }
-                    _ = volume
-                } else {
-                    state?.mutedApplied = true
-                    state?.usedVolumeFallback = false
-                    saveState()
-                    if !setMuted(true, device: AudioDeviceID(device)) {
-                        state?.usedVolumeFallback = true
-                        saveState()
-                        if let volume = state?.volumeScalar,
-                           setVolume(0, device: AudioDeviceID(device)) {
-                            _ = volume
-                        } else {
-                            state?.mutedApplied = false
-                            state?.usedVolumeFallback = false
-                            saveState()
-                            errors.append("could not mute the current audio output")
-                        }
+                var stopped: [StoppedProcess] = []
+                for process in found {
+                    if stopper.stop(pid: process.pid) {
+                        stopped.append(process)
                     }
                 }
+                if stopped.isEmpty, !found.isEmpty {
+                    errors.append("could not stop audio processes")
+                }
+                state?.stoppedProcesses = stopped
+                saveState()
             }
-        } else if state?.mutedApplied == true {
-            if restoreAudio() {
-                state?.mutedApplied = false
+        } else if let stopped = state?.stoppedProcesses, !stopped.isEmpty {
+            if let error = resumeRecordedProcesses() {
+                errors.append(error)
             } else {
-                errors.append("could not restore audio")
+                state?.stoppedProcesses = []
             }
         }
 
@@ -187,33 +180,40 @@ public final class LidFocusEffects: LidFocusEffectApplying {
     }
 
     public func refresh() -> String? {
-        guard state?.mutedApplied == true,
-              let current = defaultOutputDevice() else { return nil }
-        guard state?.audioDevice != current else { return nil }
+        guard state?.stoppedProcesses != nil else { return nil }
 
-        _ = restoreAudio()
-        state?.audioDevice = current
-        state?.muted = nil
-        state?.volumeScalar = nil
-        let audio = readAudio(device: current)
-        state?.muted = audio.muted
-        state?.volumeScalar = audio.volume
-
-        var error: String?
-        if state?.muted == nil, let volume = state?.volumeScalar,
-           setVolume(0, device: current) {
-            state?.usedVolumeFallback = true
-            _ = volume
-        } else if setMuted(true, device: current) {
-            state?.usedVolumeFallback = false
-        } else if let volume = state?.volumeScalar, setVolume(0, device: current) {
-            state?.usedVolumeFallback = true
-            _ = volume
-        } else {
-            error = "could not mute the new audio output"
+        // Drop records for processes that exited while stopped (SIGKILL).
+        if var recorded = state?.stoppedProcesses {
+            recorded.removeAll { !stopper.isAlive($0.pid) }
+            if recorded.count != state?.stoppedProcesses?.count {
+                state?.stoppedProcesses = recorded
+                saveState()
+            }
         }
+
+        let known = Set((state?.stoppedProcesses ?? []).map(\.pid))
+        let fresh = eligibleProcesses().filter { !known.contains($0.pid) }
+        guard !fresh.isEmpty else { return nil }
+
+        let existing = state?.stoppedProcesses ?? []
+        state?.stoppedProcesses = existing + fresh
         saveState()
-        return error
+
+        var stopped: [StoppedProcess] = []
+        for process in fresh where stopper.stop(pid: process.pid) {
+            stopped.append(process)
+        }
+        if stopped.count != fresh.count {
+            let kept = Set(stopped.map(\.pid))
+            let merged = existing + fresh
+            state?.stoppedProcesses = merged.filter { kept.contains($0.pid) || known.contains($0.pid) }
+            saveState()
+            if stopped.isEmpty {
+                return "could not stop new audio processes"
+            }
+            return "could not stop some audio processes"
+        }
+        return nil
     }
 
     public func restore() -> String? {
@@ -233,8 +233,16 @@ public final class LidFocusEffects: LidFocusEffectApplying {
             }
         }
 
-        if current.mutedApplied {
-            if restoreAudio() {
+        if let stopped = current.stoppedProcesses, !stopped.isEmpty {
+            if let error = resumeRecordedProcesses() {
+                errors.append(error)
+                current.stoppedProcesses = state?.stoppedProcesses
+            } else {
+                current.stoppedProcesses = []
+            }
+        } else if current.mutedApplied {
+            // Legacy 1.3.0 mute-only records.
+            if legacyAudioRestorer?() ?? restoreAudio() {
                 current.mutedApplied = false
             } else {
                 errors.append("could not restore audio")
@@ -420,6 +428,57 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         )
     }
 
+    // MARK: - Audio process stopping
+
+    private static let excludedBundleIDs: Set<String> = [
+        "com.aryankinha.LidAwake",
+        "com.apple.WindowServer",
+        "com.apple.loginwindow",
+        "com.apple.coreaudiod",
+        "com.apple.audiomxd",
+        "com.apple.mediaremoted",
+        "com.apple.controlcenter"
+    ]
+
+    /// Processes currently producing output audio that are safe to freeze:
+    /// same-user processes without running input (calls/meetings keep working).
+    private func eligibleProcesses() -> [StoppedProcess] {
+        stopper.runningOutputProcesses()
+            .filter { process in
+                process.pid > 1 &&
+                    process.pid != getpid() &&
+                    !process.isRunningInput &&
+                    !Self.excludedBundleIDs.contains(process.bundleID) &&
+                    !process.bundleID.hasPrefix("com.apple.accessibility")
+            }
+            .map { StoppedProcess(pid: $0.pid, bundleID: $0.bundleID) }
+    }
+
+    /// SIGCONTs recorded processes, skipping any whose identity changed
+    /// (PID reuse) or that already exited. Returns nil when fully resumed.
+    private func resumeRecordedProcesses() -> String? {
+        guard let list = state?.stoppedProcesses else { return nil }
+        var remaining: [StoppedProcess] = []
+        var errors: [String] = []
+        for process in list {
+            if !stopper.isAlive(process.pid) {
+                continue
+            }
+            if !process.bundleID.isEmpty,
+               let current = stopper.bundleID(forPID: process.pid),
+               current != process.bundleID {
+                continue
+            }
+            if stopper.resume(pid: process.pid) {
+                continue
+            }
+            remaining.append(process)
+            errors.append("could not resume \(process.bundleID) (\(process.pid))")
+        }
+        state?.stoppedProcesses = remaining
+        return errors.isEmpty ? nil : errors.joined(separator: "; ")
+    }
+
     // MARK: - Crash recovery
 
 
@@ -440,5 +499,109 @@ public final class LidFocusEffects: LidFocusEffectApplying {
         } catch {
             NSLog("LidAwake could not persist lid-focus state: %@", error.localizedDescription)
         }
+    }
+}
+
+/// HAL-backed discovery + signals. SIGSTOP halts decode compute in the audio
+/// process itself (e.g. Chrome's audio service); SIGCONT resumes it.
+public final class CoreAudioProcessStopper: AudioProcessStopping {
+    public init() {}
+
+    public func runningOutputProcesses() -> [RunningAudioProcess] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size
+        ) == noErr, size > 0 else { return [] }
+
+        let count = Int(size / UInt32(MemoryLayout<AudioObjectID>.size))
+        let objects = UnsafeMutablePointer<AudioObjectID>.allocate(capacity: count)
+        defer { objects.deallocate() }
+        guard AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, objects
+        ) == noErr else { return [] }
+
+        return (0..<count).compactMap { index in
+            let object = objects[index]
+            guard let pid: pid_t = value(object, selector: kAudioProcessPropertyPID),
+                  let output: UInt32 = value(object, selector: kAudioProcessPropertyIsRunningOutput),
+                  output != 0 else { return nil }
+            let input: UInt32 = value(object, selector: kAudioProcessPropertyIsRunningInput) ?? 0
+            return RunningAudioProcess(
+                pid: pid,
+                bundleID: bundleID(of: object) ?? "",
+                isRunningInput: input != 0
+            )
+        }
+    }
+
+    public func stop(pid: Int32) -> Bool {
+        kill(pid, SIGSTOP) == 0
+    }
+
+    public func resume(pid: Int32) -> Bool {
+        if kill(pid, SIGCONT) == 0 { return true }
+        return errno == ESRCH
+    }
+
+    public func bundleID(forPID pid: Int32) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var object = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var qualifier = pid
+        let status = withUnsafePointer(to: &qualifier) { pointer in
+            AudioObjectGetPropertyData(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                UInt32(MemoryLayout<pid_t>.size),
+                pointer,
+                &size,
+                &object
+            )
+        }
+        guard status == noErr, object != kAudioObjectUnknown else { return nil }
+        return bundleID(of: object)
+    }
+
+    public func isAlive(_ pid: Int32) -> Bool {
+        SystemInfo.processIsAlive(pid)
+    }
+
+    private func bundleID(of object: AudioObjectID) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyBundleID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var string: CFString?
+        var size = UInt32(MemoryLayout<CFString?>.size)
+        let status = AudioObjectGetPropertyData(object, &address, 0, nil, &size, &string)
+        guard status == noErr, let string else { return nil }
+        return string as String
+    }
+
+    private func value<T>(
+        _ object: AudioObjectID,
+        selector: AudioObjectPropertySelector
+    ) -> T? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let buffer = UnsafeMutablePointer<T>.allocate(capacity: 1)
+        memset(buffer, 0, MemoryLayout<T>.size)
+        defer { buffer.deallocate() }
+        var size = UInt32(MemoryLayout<T>.size)
+        let status = AudioObjectGetPropertyData(object, &address, 0, nil, &size, buffer)
+        return status == noErr ? buffer.pointee : nil
     }
 }
