@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// One-line, low-token status intended for agents. Keys are stable and
@@ -13,6 +14,9 @@ public struct BriefStatus: Codable, Equatable, Sendable {
     public var power: String
     public var thermal: String
     public var watchdog: String
+    /// Seconds since the last keyboard/mouse input (0 = user just active).
+    /// Read on demand only; nothing about user activity is stored.
+    public var idleSeconds: Int
 
     private enum CodingKeys: String, CodingKey {
         case active
@@ -25,14 +29,17 @@ public struct BriefStatus: Codable, Equatable, Sendable {
         case power
         case thermal
         case watchdog
+        case idleSeconds = "idle_seconds"
     }
 
     public init(
         snapshot: SystemSnapshot,
         lease: SessionLease?,
         health: WatchdogHealth?,
-        now: Date = Date()
+        now: Date = Date(),
+        idleSeconds: Int = BriefStatus.currentIdleSeconds()
     ) {
+        self.idleSeconds = max(0, idleSeconds)
         active = lease != nil
         stopping = lease?.stopping ?? false
         mode = lease?.mode.rawValue
@@ -89,6 +96,19 @@ public struct BriefStatus: Codable, Equatable, Sendable {
         } else {
             watchdog = "missing"
         }
+    }
+
+    /// Seconds since last HID input, via the public CoreGraphics API.
+    /// No permission required; synthetic agent keystrokes also count.
+    public static func currentIdleSeconds() -> Int {
+        let types: [CGEventType] = [
+            .keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel
+        ]
+        let seconds = types
+            .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }
+            .min() ?? 0
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        return Int(seconds.rounded(.down))
     }
 }
 

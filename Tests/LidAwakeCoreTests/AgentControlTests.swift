@@ -133,6 +133,30 @@ final class AgentControlTests: XCTestCase {
         XCTAssertEqual(future.watchdog, "stale")
     }
 
+    func testBriefIdleSecondsExplicitAndClamped() {
+        let status = BriefStatus(
+            snapshot: SystemSnapshot(),
+            lease: nil,
+            health: nil,
+            now: now,
+            idleSeconds: 42
+        )
+        XCTAssertEqual(status.idleSeconds, 42)
+
+        let clamped = BriefStatus(
+            snapshot: SystemSnapshot(),
+            lease: nil,
+            health: nil,
+            now: now,
+            idleSeconds: -5
+        )
+        XCTAssertEqual(clamped.idleSeconds, 0)
+    }
+
+    func testCurrentIdleSecondsIsNonNegative() {
+        XCTAssertGreaterThanOrEqual(BriefStatus.currentIdleSeconds(), 0)
+    }
+
     func testBriefJSONUsesStableShortKeys() throws {
         let status = BriefStatus(
             snapshot: SystemSnapshot(lidClosed: true),
@@ -145,6 +169,7 @@ final class AgentControlTests: XCTestCase {
         let data = try encoder.encode(status)
         let text = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertTrue(text.contains("\"sleep_blocked\""))
+        XCTAssertTrue(text.contains("\"idle_seconds\""))
         XCTAssertTrue(text.contains("\"remaining\""))
         XCTAssertFalse(text.contains("\n"))
     }
