@@ -4,6 +4,16 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-22
+
+### Added
+
+- `status --brief` now includes `idle_seconds`: seconds since the last
+  keyboard/mouse input, read on demand via CoreGraphics and never stored.
+  Completion pings can use it to stay silent while the user is active
+  (default threshold 120s, `LIDAWAKE_IDLE_THRESHOLD_SECONDS` override in the
+  Telegram send scripts, which fail open on any error).
+
 ## [1.3.0] - 2026-12-12
 
 ### Added

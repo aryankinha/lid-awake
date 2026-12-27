@@ -42,6 +42,7 @@ Do not use `arm` when the work should continue after the agent exits.
 | `power` | `ac`, `battery`, `charging`, or `unknown`. |
 | `thermal` | `nominal`, `fair`, `serious`, `critical`, or `unknown`. |
 | `watchdog` | `ok`, `stale`, or `missing`. |
+| `idle_seconds` | Seconds since the last keyboard/mouse input. Read once at finish; never stored. |
 | `stopping` | The session is restoring sleep; do not start new work. |
 
 Exit codes: `0` success, `1` failed/timeout, `64` usage error.
@@ -56,7 +57,11 @@ Exit codes: `0` success, `1` failed/timeout, `64` usage error.
    another `on --minutes N` only if the app is idle; otherwise finish up.
 4. If `lid` is `closed`, confirm `sleep_blocked` is true. If it is false, the
    app will disarm on its next tick; keep important work in the foreground.
-5. Call `off` when done. A timer will also stop the session if the agent dies.
+5. At finish, decide the ping from this one read: user active
+   (`idle_seconds` under the threshold, default 120s) → no ping; user inactive
+   → ping (rich brief if lid closed and blocked, short text otherwise). The
+   Telegram send scripts enforce this gate and fail open on any error.
+6. Call `off` when done. A timer will also stop the session if the agent dies.
 
 ## Usage limits and failures
 

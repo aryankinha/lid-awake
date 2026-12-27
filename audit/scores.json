@@ -168,7 +168,7 @@
         ]
       },
       "evidence": [
-        "191 tests pass (179 core + 12 app)",
+        "193 tests pass (181 core + 12 app)",
         "core logic excluding hardware/UI adapters ~92.6% line coverage",
         "all linked core 73.38% line coverage",
         "zero open critical/high findings (see audit/findings.jsonl)",

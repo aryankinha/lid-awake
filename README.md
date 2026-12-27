@@ -164,8 +164,10 @@ CTL=~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl
 ```
 
 The app owns the session, so it continues if the agent process ends or hits a
-usage limit, until the timer or a safety guard stops it. See
-[AGENT_USAGE.md](AGENT_USAGE.md) for the JSON schema and failure guidance.
+usage limit, until the timer or a safety guard stops it. `status --brief`
+includes `idle_seconds` (seconds since last keyboard/mouse use, read on demand
+and never stored) so completion pings can stay silent while the user is active.
+See [AGENT_USAGE.md](AGENT_USAGE.md) for the JSON schema and failure guidance.
 
 ## URL automation
 
