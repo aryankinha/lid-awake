@@ -14,6 +14,27 @@ public enum HealthFreshness {
     }
 }
 
+/// Bounded poll for the watchdog's first heartbeat after `launchctl bootstrap`.
+/// The watchdog process starts asynchronously, so checking freshness
+/// immediately after bootstrap races its first write and fails a cold-start
+/// `lidawake-ctl on` with a false "safety check isn't running yet" error.
+public enum HeartbeatWait {
+    public static func waitUntilFresh(
+        timeout: TimeInterval = 3,
+        pollInterval: TimeInterval = 0.05,
+        now: () -> Date = Date.init,
+        sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        isFresh: () -> Bool
+    ) -> Bool {
+        let deadline = now().addingTimeInterval(timeout)
+        while true {
+            if isFresh() { return true }
+            if now() >= deadline { return false }
+            sleep(pollInterval)
+        }
+    }
+}
+
 /// Installs the unprivileged watchdog LaunchAgent and the copied helper.
 /// No administrator access is required.
 public final class WatchdogInstaller {
@@ -72,6 +93,12 @@ public final class WatchdogInstaller {
         let result = run("/bin/launchctl", ["bootstrap", domain, launchAgentURL.path])
         guard result.status == 0 else {
             throw LidAwakeError.pmsetFailed(result.status, "launchctl bootstrap failed: \(result.stderr)")
+        }
+        // Callers (including the app's URL handler) arm right after install.
+        // Wait for the freshly spawned watchdog to prove it is alive instead
+        // of racing its first heartbeat file write.
+        guard HeartbeatWait.waitUntilFresh(isFresh: { self.isHeartbeatFresh() }) else {
+            throw LidAwakeError.watchdogNotInstalled
         }
     }
 
