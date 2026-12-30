@@ -4,6 +4,17 @@ All notable changes to LidAwake are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.2] - 2026-12-30
+
+### Fixed
+
+- Cold-start `lidawake-ctl on` no longer fails when the menu-bar app is not
+  running yet. `WatchdogInstaller.install()` now waits (up to 3 s) for the
+  freshly bootstrapped watchdog to write its first heartbeat before returning,
+  closing the race where the `lidawake://on` handler armed before the heartbeat
+  file existed and reported "The safety check isn't running yet". Reproduced
+  on 1.3.1 (10.5 s timeout) and fixed (cold start arms in ~1.7 s).
+
 ## [1.3.1] - 2026-12-22
 
 ### Added

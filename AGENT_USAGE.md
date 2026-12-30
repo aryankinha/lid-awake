@@ -17,10 +17,12 @@ CTL=~/Applications/LidAwake.app/Contents/Resources/lidawake-ctl
 "$CTL" off
 ```
 
-`on` asks the running menu-bar app to own the session. The agent process can
-exit, be killed, or hit a usage limit without ending the session: the app keeps
-renewing the lease until the timer, battery floor, thermal guard, Trip Mode, or
-an explicit `off`. This is the recommended mode for agents.
+`on` asks the running menu-bar app to own the session. If the app is not running
+yet, `on` launches it and waits for the safety watchdog to write its first
+heartbeat before arming. The agent process can exit, be killed, or hit a usage
+limit without ending the session: the app keeps renewing the lease until the
+timer, battery floor, thermal guard, Trip Mode, or an explicit `off`. This is the
+recommended mode for agents.
 
 `arm` is the older blocking CLI session. It is useful for foreground scripts
 that must watch the session, but it is tied to the calling process; if that

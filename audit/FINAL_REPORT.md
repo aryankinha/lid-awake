@@ -38,7 +38,7 @@ A 10 means nothing left to improve; 7+ requires evidence.
 |---|---:|---:|---:|---|
 | Correctness | 4 | 7.5 | +3.5 | Missing-lease, foreign-shutdown, CLI ownership, deadlock and selector failures fixed with tests |
 | Security | 5 | 7 | +2 | Least privilege kept; markers and uninstaller hardened; ad-hoc signing/URL risk remain |
-| Test coverage & quality | 3.5 | 6.5 | +3 | 193 tests; core logic 92.6%; AppModel/installers still weak |
+| Test coverage & quality | 3.5 | 6.5 | +3 | 196 tests; core logic 92.6%; AppModel/installers still weak |
 | Architecture | 4.5 | 6 | +1.5 | Pure policy extracted; AppModel/CLI still large |
 | Code quality | 5 | 6.5 | +1.5 | Deadlock, dead API, duplicated guards and bad error paths reduced |
 | Performance/efficiency | 4.5 | 6 | +1.5 | Healthy-path launchctl spawn removed; offscreen timer gated; no active-session A/B |
@@ -110,8 +110,8 @@ pre-score 4/10, post-implementation 7/10, final after two fix iterations 8/10
 
 ## Findings
 
-`audit/findings.jsonl` contains **178** deduplicated findings:
-**95 fixed, 64 open, 14 wontfix, 5 disputed**. Severity: 1 critical, 29 high,
+`audit/findings.jsonl` contains **179** deduplicated findings:
+**96 fixed, 64 open, 14 wontfix, 5 disputed**. Severity: 1 critical, 30 high,
 70 medium, 66 low, 12 info. **Zero open critical/high findings.** The remaining
 open items are medium/low and listed in the roadmap.
 
@@ -156,6 +156,11 @@ open items are medium/low and listed in the roadmap.
 12. **Docs/governance** (`DOC2-*`). README rewrite, CLI/URL/fallback/
     troubleshooting/support matrix, SECURITY contact/threat model, CONTRIBUTING,
     CHANGELOG, CoC, issue/PR templates.
+13. **Cold-start agent arm race** (`COLD-001`). `WatchdogInstaller.install`
+    returned right after `launchctl bootstrap`, before the watchdog wrote its
+    first heartbeat, so the first `lidawake-ctl on` from a closed app state
+    failed with "The safety check isn't running yet". Install now waits up to
+    3 s for a fresh heartbeat (`HeartbeatWait`, unit-tested).
 
 ### Disputed / false positives
 
@@ -199,7 +204,7 @@ See `audit/findings.jsonl` for full evidence. The main ones:
 
 Baseline at `f911828`: **76 tests** (65 core + 11 app), 0 failures; core line
 coverage 64.60%; app target 19.55% including linked core; AppModel 0%.
-Current: **193 tests** (181 core + 12 app), 0 failures, no flakes observed in
+Current: **196 tests** (184 core + 12 app), 0 failures, no flakes observed in
 repeated runs.
 
 Coverage (`swift test --enable-code-coverage` + `llvm-cov`):
@@ -227,8 +232,8 @@ Hardware tests were **not** run during the audit on the host: the project
 touches sleep state and the instructions require sandbox/mock testing. The
 The 1.3.0 dist was built, signed and installed after cleanly quitting the old
 1.1.1 session. The installed executable hash matches `dist`. `./scripts/test-monitor.sh` (read-only) passed before and after.
-Installed: 1.3.1, `x86_64 arm64`, executable SHA-256
-`f12735893987fc5c88f861401b3d04851acad367c43e4b1ea79f806ccda3100d`.
+Installed: 1.3.2, `x86_64 arm64`, executable SHA-256
+`079e53bdc382a6ec18aab4c4b85a587848fac4b930a19e21c69199a5f15784bc`.
 
 ## Security report
 
@@ -261,7 +266,7 @@ post-install sample:
 | In-app `waitUntilExit` wall | 0.795% | 0 samples | Code inspection + post-install sample |
 | Offscreen SwiftUI layout | 192 `sizeThatFits` / 10 s (active) | 0 in 5 s (no session) | Visibility gating added; active-session measurement pending |
 | Build | 10.3 s clean arm64 / 12.7 s universal | 3.5 s warm / 12.5 s universal | Build time unchanged materially |
-| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.3.1 |
+| Package | 3.0 MB thin / 5.3 MB universal / 2.0 MB zip | same | Version 1.3.2 |
 
 Optimisations applied: heartbeat-first watchdog checks, timer tolerance,
 TimelineView only while the popover is visible, log rotation, helper staging,
@@ -352,7 +357,7 @@ verification, CI and documentation around a local sleep-control utility.
   gated tagged release with changelog/version checks and SHA-256.
 
 ### Tests / docs
-- 193 tests (181 core + 12 app); core logic ~92.6% covered; deadlock,
+- 196 tests (184 core + 12 app); core logic ~92.6% covered; deadlock,
   missing-lease and foreign-shutdown regressions included.
 - README/ARCHITECTURE/SECURITY/CHANGELOG/CONTRIBUTING/CoC + issue/PR templates.
 - Hardware-only claims are explicitly UNVERIFIED for 1.3.0.
